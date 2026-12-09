@@ -78,7 +78,7 @@ hooks-check: build
 run *args:
     go run . "$@"
 
-# Render the checked-in VHS demos. Requires vhs, ttyd, and ffmpeg.
+# Render the checked-in VHS demos. Requires VHS 2 and ffmpeg.
 screenshots: build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -92,7 +92,11 @@ screenshot name: build
 
 # Validate VHS tapes without rendering or modifying generated media.
 validate-screenshots:
-    vhs validate 'docs/demos/*.tape'
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for tape in docs/demos/*.tape; do
+        vhs validate "$tape"
+    done
 
 # Validate the GoReleaser config.
 check:

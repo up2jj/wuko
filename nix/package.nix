@@ -13,7 +13,7 @@ buildGo126Module {
   pname = "wuko";
   inherit src version;
 
-  vendorHash = "sha256-AuMDilAzQT/RIPqOB/3BnT8WcCPMTaJI1jdVhATlTd0=";
+  vendorHash = "sha256-fZ0OcsQkiFBEF50sMZ3zbPdZpOBTnF1qsl1G2Euwdyo=";
   subPackages = [ "." ];
   env.CGO_ENABLED = "0";
 

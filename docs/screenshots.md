@@ -16,8 +16,8 @@ network access, external agents, or a particular user configuration.
 
 ## Prerequisites
 
-Install VHS, `ttyd`, and `ffmpeg`. VHS uses `ttyd` and `ffmpeg` when it renders terminal output.
-The CI validator only parses tapes and does not render or modify the checked-in assets.
+Install VHS 2 and `ffmpeg` to record demos. CI checks the tape syntax and verifies the checked-in
+assets.
 
 ## Regenerate the media
 

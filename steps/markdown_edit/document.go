@@ -15,7 +15,7 @@ import (
 
 var markdownParser = parser.New(
 	parser.WithAttribute(),
-	parser.WithExtensions(extension.GFMParser),
+	parser.WithExtensions(extension.NewGFMParser()),
 )
 
 type document struct {
