@@ -190,6 +190,51 @@ func TestRunWaitsForExecutionWorkerAfterCancellation(t *testing.T) {
 	}
 }
 
+func TestPageRendersTextWidgetsAndEmptyChoices(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		required bool
+		button   string
+	}{
+		{name: "optional", button: `<button type="submit">`},
+		{name: "required", required: true, button: `<button type="submit" disabled>`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			definition := form.Definition{Fields: []form.Field{
+				{Variable: "notes", Label: "Notes", Type: form.TypeString, Widget: form.WidgetTextarea},
+				{Variable: "date", Label: "Date", Type: form.TypeString, Widget: form.WidgetDate},
+				{Variable: "target", Label: "Target", Type: form.TypeString, Choices: []form.Choice{}, Required: tt.required},
+			}}
+			fields, err := definition.Resolve(map[string]any{
+				"notes": "\nFirst line\n<Second line>", "date": "2028-02-29", "target": "old-target",
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var page strings.Builder
+			if err := pageTemplate.Execute(&page, pageData{Phase: phaseReady, Fields: fields}); err != nil {
+				t.Fatal(err)
+			}
+			html := page.String()
+			for _, want := range []string{
+				`<textarea id="field_0" name="field_0">` + "\n\nFirst line\n&lt;Second line&gt;</textarea>",
+				`<input id="field_1" type="date" name="field_1" value="2028-02-29">`,
+				"No options available.",
+				tt.button,
+			} {
+				if !strings.Contains(html, want) {
+					t.Errorf("page is missing %q", want)
+				}
+			}
+			if strings.Contains(html, `name="field_2"`) || strings.Contains(html, "old-target") {
+				t.Error("an empty choice field rendered an input or its previous value")
+			}
+		})
+	}
+}
+
 // A rejected submission must come back with what the user typed, not reset to the defaults.
 func TestRejectedSubmissionKeepsEnteredValues(t *testing.T) {
 	fields := []form.ResolvedField{

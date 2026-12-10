@@ -388,6 +388,12 @@ type pageData struct {
 	Result      Result
 }
 
+func (data pageData) RunBlocked() bool {
+	return slices.ContainsFunc(data.Fields, func(field form.ResolvedField) bool {
+		return field.Required && field.EmptyChoices()
+	})
+}
+
 // resubmittedFields prepares a rejected submission for display: accepted fields show their
 // submitted value and rejected ones their raw text. Secrets are never echoed back. The frozen
 // fields are copied, not changed, so the next submission is validated against the originals.
@@ -403,7 +409,7 @@ func resubmittedFields(fields []form.ResolvedField, values map[string]any, field
 			field.Value = value
 			continue
 		}
-		if _, rejected := fieldErrs[field.Variable]; rejected && len(field.Options) == 0 && field.Type != form.TypeBoolean {
+		if _, rejected := fieldErrs[field.Variable]; rejected && !field.HasChoices() && field.Type != form.TypeBoolean {
 			raw[field.Variable] = posted.Get("field_" + strconv.Itoa(index))
 		}
 	}
@@ -536,18 +542,23 @@ const pageHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}} · Wuko</title><style>
 :root{color-scheme:light dark;--bg:#f5f7fb;--panel:#fff;--text:#18202b;--muted:#657184;--accent:#6d4aff;--border:#dce1ea;--danger:#c93636} @media(prefers-color-scheme:dark){:root{--bg:#11141a;--panel:#1a1f28;--text:#eef2f7;--muted:#9ba7b8;--accent:#9c88ff;--border:#303846;--danger:#ff7777}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}.shell{max-width:760px;margin:7vh auto;padding:0 20px}.panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px;box-shadow:0 12px 35px #0001}h1{margin:0 0 6px;font-size:1.8rem}p{margin:8px 0}.muted,.description{color:var(--muted)}.field{margin:24px 0}.field>label,.legend{display:block;font-weight:650;margin-bottom:7px}input,select,textarea,button{font:inherit}input[type=text],input[type=password],input[type=number],select,textarea{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--text)}textarea{min-height:130px}button{border:0;border-radius:9px;padding:11px 18px;background:var(--accent);color:white;font-weight:700;cursor:pointer}.choice{display:flex;gap:10px;padding:9px 0}.error{color:var(--danger);font-size:.92rem}.status{display:flex;align-items:center;gap:12px;margin-top:24px}.spinner{width:18px;height:18px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}#progress{margin:20px 0 0;padding:0;list-style:none}#progress li{padding:8px 0;border-top:1px solid var(--border)}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}.shell{max-width:760px;margin:7vh auto;padding:0 20px}.panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px;box-shadow:0 12px 35px #0001}h1{margin:0 0 6px;font-size:1.8rem}p{margin:8px 0}.muted,.description{color:var(--muted)}.field{margin:24px 0}.field>label,.legend{display:block;font-weight:650;margin-bottom:7px}input,select,textarea,button{font:inherit}input[type=text],input[type=password],input[type=number],input[type=date],select,textarea{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--text)}textarea{min-height:130px}button{border:0;border-radius:9px;padding:11px 18px;background:var(--accent);color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.55;cursor:default}.choice{display:flex;gap:10px;padding:9px 0}.error{color:var(--danger);font-size:.92rem}.status{display:flex;align-items:center;gap:12px;margin-top:24px}.spinner{width:18px;height:18px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}#progress{margin:20px 0 0;padding:0;list-style:none}#progress li{padding:8px 0;border-top:1px solid var(--border)}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 </style></head><body><main class="shell"><section class="panel"><h1>{{.Title}}</h1>{{if .Description}}<p class="muted">{{.Description}}</p>{{end}}
 {{if eq .Phase "loading"}}<div class="status"><span class="spinner"></span><strong>Loading form data…</strong></div><ul id="progress"></ul>
 {{else if eq .Phase "running"}}<div class="status"><span class="spinner"></span><strong>Workflow is running…</strong></div><ul id="progress"></ul>
 {{else if eq .Phase "ready"}}<form method="post" action="submit"><input type="hidden" name="csrf" value="{{.CSRF}}">
-{{range $index,$field := .Fields}}<div class="field"><label for="{{fieldName $index}}">{{$field.Label}}{{if $field.Required}} *{{end}}</label>{{if $field.Description}}<div class="description">{{$field.Description}}</div>{{end}}
-{{if $field.Options}}{{if eq $field.Type "array"}}{{range $choiceIndex,$choice := $field.Options}}<label class="choice"><input type="checkbox" name="{{fieldName $index}}" value="{{$choiceIndex}}" {{if selected $field $choice}}checked{{end}} {{if $choice.Disabled}}disabled{{end}}> <span>{{$choice.Label}}{{if $choice.Description}} — {{$choice.Description}}{{end}}{{if $choice.Disabled}} ({{$choice.Reason}}){{end}}</span></label>{{end}}{{else}}<select id="{{fieldName $index}}" name="{{fieldName $index}}"><option value="">Select…</option>{{range $choiceIndex,$choice := $field.Options}}<option value="{{$choiceIndex}}" {{if selected $field $choice}}selected{{end}} {{if $choice.Disabled}}disabled{{end}}>{{$choice.Label}}{{if $choice.Description}} — {{$choice.Description}}{{end}}</option>{{end}}</select>{{end}}
+{{range $index,$field := .Fields}}<div class="field">
+{{if $field.EmptyChoices}}<span class="legend">{{$field.Label}}{{if $field.Required}} *{{end}}</span>{{else}}<label for="{{fieldName $index}}">{{$field.Label}}{{if $field.Required}} *{{end}}</label>{{end}}
+{{if $field.Description}}<div class="description">{{$field.Description}}</div>{{end}}
+{{if $field.EmptyChoices}}<p class="muted">No options available.{{if $field.Required}} This field is required.{{end}}</p>
+{{else if $field.HasChoices}}{{if eq $field.Type "array"}}{{range $choiceIndex,$choice := $field.Options}}<label class="choice"><input type="checkbox" name="{{fieldName $index}}" value="{{$choiceIndex}}" {{if selected $field $choice}}checked{{end}} {{if $choice.Disabled}}disabled{{end}}> <span>{{$choice.Label}}{{if $choice.Description}} — {{$choice.Description}}{{end}}{{if $choice.Disabled}} ({{$choice.Reason}}){{end}}</span></label>{{end}}{{else}}<select id="{{fieldName $index}}" name="{{fieldName $index}}"><option value="">Select…</option>{{range $choiceIndex,$choice := $field.Options}}<option value="{{$choiceIndex}}" {{if selected $field $choice}}selected{{end}} {{if $choice.Disabled}}disabled{{end}}>{{$choice.Label}}{{if $choice.Description}} — {{$choice.Description}}{{end}}</option>{{end}}</select>{{end}}
 {{else if eq $field.Type "boolean"}}<label class="choice"><input id="{{fieldName $index}}" type="checkbox" name="{{fieldName $index}}" value="true" {{if checked $field}}checked{{end}}> <span>{{$field.Label}}</span></label>
 {{else if eq $field.Type "number"}}<input id="{{fieldName $index}}" type="number" step="any" name="{{fieldName $index}}" value="{{stringValue $.Raw $field}}">
-{{else if or (eq $field.Type "array") (eq $field.Type "object")}}<textarea id="{{fieldName $index}}" name="{{fieldName $index}}">{{stringValue $.Raw $field}}</textarea>
+{{else if eq $field.Widget "date"}}<input id="{{fieldName $index}}" type="date" name="{{fieldName $index}}" value="{{stringValue $.Raw $field}}">
+{{else if or (eq $field.Widget "textarea") (eq $field.Type "array") (eq $field.Type "object")}}<textarea id="{{fieldName $index}}" name="{{fieldName $index}}">
+{{stringValue $.Raw $field}}</textarea>
 {{else}}<input id="{{fieldName $index}}" type="{{if $field.Secret}}password{{else}}text{{end}}" name="{{fieldName $index}}" value="{{stringValue $.Raw $field}}">{{end}}
-{{with fieldError $.Errors $field.Variable}}<div class="error">{{.}}</div>{{end}}</div>{{end}}<button type="submit">Run workflow</button></form>
+{{with fieldError $.Errors $field.Variable}}<div class="error">{{.}}</div>{{end}}</div>{{end}}<button type="submit"{{if .RunBlocked}} disabled{{end}}>Run workflow</button></form>
 {{else}}<h2>{{.ResultTitle}}</h2><div>{{.ResultHTML}}</div><p class="muted">Status: {{.Result.Status}} · {{.Result.Duration}}</p>{{end}}</section></main>
 {{if or (eq .Phase "loading") (eq .Phase "running")}}<script src="app.js"></script>{{end}}
 </body></html>`

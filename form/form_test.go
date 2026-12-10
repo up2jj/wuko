@@ -117,6 +117,96 @@ fields:
 	}
 }
 
+func TestEmptyChoicesClearOptionalValuesAndBlockRequiredFields(t *testing.T) {
+	t.Parallel()
+	vars := map[string]any{"region": "old", "pods": []any{"old"}, "environment": "old", "regions": []any{}}
+	node := decodeFormNode(t, `
+title: Empty choices
+fields:
+  - variable: region
+    label: Region
+    from: vars.regions
+  - variable: pods
+    label: Pods
+    type: array
+    from: data.pods
+  - variable: environment
+    label: Environment
+    choices: []
+    required: true
+`)
+	definition, err := Decode(node, vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := definition.Resolve(vars, map[string]any{"pods": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, fieldErrors := Submit(fields, nil)
+	if diff := cmp.Diff(map[string]any{"region": nil, "pods": []any{}}, values); diff != "" {
+		t.Fatalf("values mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[string]string{"environment": "no options available"}, fieldErrors); diff != "" {
+		t.Fatalf("field errors mismatch (-want +got):\n%s", diff)
+	}
+
+	values, fieldErrors = Submit(fields, url.Values{"field_0": {"staging"}, "field_1": {`["pod"]`}, "field_2": {"0"}})
+	if len(values) != 0 || len(fieldErrors) != 3 {
+		t.Fatalf("submitted unavailable choices: values = %#v, errors = %#v", values, fieldErrors)
+	}
+}
+
+func TestSubmitTextWidgets(t *testing.T) {
+	t.Parallel()
+	vars := map[string]any{"notes": "draft", "date": nil}
+	node := decodeFormNode(t, `
+title: Release
+fields:
+  - variable: notes
+    label: Notes
+    widget: textarea
+    max_length: 12
+  - variable: date
+    label: Date
+    type: string
+    widget: date
+`)
+	definition, err := Decode(node, vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := definition.Resolve(vars, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, date string
+		valid      bool
+	}{
+		{name: "leap day", date: "2028-02-29", valid: true},
+		{name: "optional", valid: true},
+		{name: "invalid calendar date", date: "2026-02-29"},
+		{name: "wrong format", date: "1/31/2026"},
+		{name: "zero year", date: "0000-01-01"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			values, fieldErrors := Submit(fields, url.Values{"field_0": {"hello\r\nworld!"}, "field_1": {tt.date}})
+			if values["notes"] != "hello\nworld!" {
+				t.Fatalf("notes = %#v, error = %q", values["notes"], fieldErrors["notes"])
+			}
+			if tt.valid {
+				if values["date"] != tt.date || fieldErrors["date"] != "" {
+					t.Fatalf("date = %#v, error = %q", values["date"], fieldErrors["date"])
+				}
+			} else if fieldErrors["date"] == "" {
+				t.Fatalf("accepted invalid date %q", tt.date)
+			}
+		})
+	}
+}
+
 func TestSubmitRejectsTrailingJSONValues(t *testing.T) {
 	t.Parallel()
 	fields := []ResolvedField{

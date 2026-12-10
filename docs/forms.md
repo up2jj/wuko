@@ -56,6 +56,23 @@ choices are entered as JSON. Strings may declare `min_length`, `max_length`, `pa
 `validation_message`. Set `secret: true` on a string to render a password control. Existing secret
 values are never sent to the browser; leaving the field blank retains a supplied value.
 
+Use `widget: textarea` for multiline text and `widget: date` for the browser's date picker. Both
+use `type: string`. The browser displays the date using its locale, and Wuko stores it as
+`YYYY-MM-DD` after checking that it is a valid calendar date. Use these widgets on string fields
+without `secret`, `choices`, or `from`.
+
+```yaml
+- variable: notes
+  label: Release notes
+  type: string
+  widget: textarea
+- variable: release_date
+  label: Release date
+  type: string
+  widget: date
+  required: true
+```
+
 Static choices are declared inline:
 
 ```yaml
@@ -85,6 +102,10 @@ reason_field: reason
 Scalar source items serve as both label and value. Object mappings default to `label` and `value`.
 Choices are frozen before display and submissions are checked against that snapshot. Sources rooted
 at `steps`, templates, expressions, environment variables, commands, or URLs are not accepted.
+
+An empty choice source or `choices: []` displays **No options available**. A required field blocks
+the run. An optional field clears any previous value on submission, using `null` for a single
+choice and `[]` for multiple choices.
 
 ## Dynamic form data
 

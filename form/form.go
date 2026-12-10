@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/up2jj/wuko/internal/yamlstrict"
 	"github.com/up2jj/wuko/workflow"
@@ -23,6 +25,11 @@ const (
 	TypeNumber  = "number"
 	TypeArray   = "array"
 	TypeObject  = "object"
+)
+
+const (
+	WidgetTextarea = "textarea"
+	WidgetDate     = "date"
 )
 
 // Definition is the cohesive declaration of one browser form.
@@ -47,6 +54,7 @@ type Field struct {
 	Label            string   `yaml:"label"`
 	Description      string   `yaml:"description,omitempty"`
 	Type             string   `yaml:"type,omitempty"`
+	Widget           string   `yaml:"widget,omitempty"`
 	Required         bool     `yaml:"required,omitempty"`
 	Secret           bool     `yaml:"secret,omitempty"`
 	Choices          []Choice `yaml:"choices,omitempty"`
@@ -87,8 +95,19 @@ type ResultView struct {
 // ResolvedField is a field with its immutable choices and initial value.
 type ResolvedField struct {
 	Field
-	Value   any
+	Value any
+	// Options is nil for fields without choices and non-nil for resolved choice lists, even empty ones.
 	Options []Choice
+}
+
+// HasChoices reports whether the field resolves to a choice list.
+func (field ResolvedField) HasChoices() bool {
+	return field.Options != nil
+}
+
+// EmptyChoices reports whether a choice field resolved to an empty list.
+func (field ResolvedField) EmptyChoices() bool {
+	return field.HasChoices() && len(field.Options) == 0
 }
 
 // Decode strictly decodes and validates an opaque workflow form declaration.
@@ -158,16 +177,26 @@ func (definition *Definition) validate(vars map[string]any) error {
 		if field.Secret && field.Type != TypeString {
 			return fmt.Errorf("form field %q secret is supported only for strings", field.Variable)
 		}
-		if len(field.Choices) > 0 && field.From != "" {
+		hasChoices := field.Choices != nil || field.From != ""
+		switch field.Widget {
+		case "":
+		case WidgetTextarea, WidgetDate:
+			if field.Type != TypeString || field.Secret || hasChoices {
+				return fmt.Errorf("form field %q widget %q requires a string without secret or choices", field.Variable, field.Widget)
+			}
+		default:
+			return fmt.Errorf("form field %q has unsupported widget %q", field.Variable, field.Widget)
+		}
+		if field.Choices != nil && field.From != "" {
 			return fmt.Errorf("form field %q cannot combine choices and from", field.Variable)
 		}
 		if field.From != "" && !strings.HasPrefix(field.From, "vars.") && !strings.HasPrefix(field.From, "data.") {
 			return fmt.Errorf("form field %q source must start with vars. or data.", field.Variable)
 		}
-		if field.Type == TypeBoolean && (len(field.Choices) > 0 || field.From != "") {
+		if field.Type == TypeBoolean && hasChoices {
 			return fmt.Errorf("form field %q boolean cannot declare choices", field.Variable)
 		}
-		if field.Type == TypeObject && (len(field.Choices) > 0 || field.From != "") {
+		if field.Type == TypeObject && hasChoices {
 			return fmt.Errorf("form field %q object cannot declare choices", field.Variable)
 		}
 		if field.MinLength != nil && *field.MinLength < 0 || field.MaxLength != nil && *field.MaxLength < 0 {
@@ -321,8 +350,18 @@ func Submit(fields []ResolvedField, values url.Values) (map[string]any, map[stri
 
 func submitField(index int, field ResolvedField, values url.Values) (any, bool, error) {
 	name := "field_" + strconv.Itoa(index)
-	if len(field.Options) > 0 {
+	if field.HasChoices() {
 		selected := values[name]
+		if len(field.Options) == 0 {
+			if field.Required || len(selected) != 0 {
+				return nil, false, fmt.Errorf("no options available")
+			}
+			// Submit an explicit empty value so the default cannot reappear in the run.
+			if field.Type == TypeArray {
+				return []any{}, true, nil
+			}
+			return nil, true, nil
+		}
 		if field.Type != TypeArray {
 			if len(selected) == 0 || selected[0] == "" {
 				return nil, false, requiredError(field)
@@ -355,6 +394,9 @@ func submitField(index int, field ResolvedField, values url.Values) (any, bool, 
 		}
 		if raw == "" && field.Required {
 			return nil, false, fmt.Errorf("value is required")
+		}
+		if field.Widget == WidgetTextarea {
+			raw = strings.ReplaceAll(raw, "\r\n", "\n")
 		}
 		return raw, true, nil
 	case TypeNumber:
@@ -424,10 +466,16 @@ func validateValue(field ResolvedField, value any) error {
 	if !ok || text == "" && !field.Required {
 		return nil
 	}
-	if field.MinLength != nil && len([]rune(text)) < *field.MinLength {
+	if field.Widget == WidgetDate {
+		date, err := time.Parse(time.DateOnly, text)
+		if err != nil || date.Year() < 1 {
+			return validationError(field, "must be a valid date in YYYY-MM-DD format")
+		}
+	}
+	if field.MinLength != nil && utf8.RuneCountInString(text) < *field.MinLength {
 		return validationError(field, fmt.Sprintf("must contain at least %d characters", *field.MinLength))
 	}
-	if field.MaxLength != nil && len([]rune(text)) > *field.MaxLength {
+	if field.MaxLength != nil && utf8.RuneCountInString(text) > *field.MaxLength {
 		return validationError(field, fmt.Sprintf("must contain at most %d characters", *field.MaxLength))
 	}
 	if field.pattern != nil && !field.pattern.MatchString(text) {
