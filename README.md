@@ -204,7 +204,7 @@ finally:
 ## Use Wuko with your tools
 
 - **GitHub Actions.** Run any workflow in CI with annotations, a job summary, and typed outputs:
-  `uses: up2jj/wuko@v0.22.0`. [GitHub Actions guide →](docs/github-actions.md)
+  `uses: up2jj/wuko@v0.23.0`. [GitHub Actions guide →](docs/github-actions.md)
 - **Shell commands.** Create `./check` with `wuko shim create check`, or install it on PATH
   with `wuko shim install check`. Use `wuko shim create check --inline` to embed the workflow in the script.
   Expose a project's workflows from anywhere with
