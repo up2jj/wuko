@@ -1,0 +1,59 @@
+version: 1
+name: tls-local
+description: Start a local HTTPS service and verify it with a temporary CA.
+steps:
+  - id: tls
+    type: tls
+
+  - id: api
+    type: process
+    with:
+      command: python3
+      args:
+        - -c
+        - |
+          import ssl
+          import sys
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          from pathlib import Path
+
+          class HealthHandler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path != "/health":
+                      self.send_error(404)
+                      return
+                  self.send_response(200)
+                  self.end_headers()
+                  self.wfile.write(b"ok")
+
+          cert_file, key_file = sys.argv[1:]
+          tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          tls.load_cert_chain(cert_file, key_file)
+          with ThreadingHTTPServer(("127.0.0.1", 0), HealthHandler) as server:
+              server.socket = tls.wrap_socket(server.socket, server_side=True)
+              Path(cert_file + ".url").write_text(
+                  f"https://127.0.0.1:{server.server_port}/health", encoding="ascii"
+              )
+              print("HTTPS ready", flush=True)
+              server.serve_forever()
+        - '{{ .steps.tls.cert_file }}'
+        - '{{ .steps.tls.key_file }}'
+      readiness: {log: {pattern: "HTTPS ready", timeout: 10s}}
+
+  - id: endpoint
+    type: file
+    with:
+      operation: read
+      path: '{{ .steps.tls.cert_file }}.url'
+
+  - id: health
+    type: http
+    with:
+      url: '{{ .steps.endpoint.content }}'
+      root_ca_file: '{{ .steps.tls.ca_file }}'
+
+  - id: check
+    type: assert
+    with:
+      expr: steps.health.body == "ok"
+      message: The HTTPS health check did not return ok

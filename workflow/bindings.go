@@ -98,6 +98,7 @@ var builtinBindingRules = map[string]stepBindingRules{
 	"text_check":  {owned: under("files", "size_exempt")},
 	"text_fix":    {owned: under("files", "size_exempt")},
 	"time":        {},
+	"tls":         {},
 	"transform":   {owned: under("from", "operations")},
 	"tui_choice":  {},
 	"tui_confirm": {},

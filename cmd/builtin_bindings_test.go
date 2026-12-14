@@ -41,6 +41,8 @@ func TestBuiltinsValidateDeferredRuntimeValues(t *testing.T) {
 		{"decode path", "decode", map[string]any{"path": binding(), "format": "json"}, "out.json"},
 		{"log path", "log_wait", map[string]any{"path": binding(), "pattern": "ready"}, "out.log"},
 		{"temp pattern", "temp", map[string]any{"kind": "file", "pattern": binding()}, "sample-*"},
+		{"tls hosts", "tls", map[string]any{"hosts": binding()}, []any{"localhost"}},
+		{"tls host", "tls", map[string]any{"hosts": []any{binding()}}, "api.test"},
 		{"multiple choices", "tui_choice", map[string]any{"variable": "selected", "message": "Choose", "from": []any{"a"}, "select_all": true, "multiple": binding()}, true},
 	}
 	registry := step.NewRegistry()

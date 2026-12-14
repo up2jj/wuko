@@ -35,6 +35,7 @@ operations. Relative runtime paths normally resolve from the directory where Wuk
 - [`temp`](#temp)
 - [`cache`](#cache)
 - [`http`](#http)
+- [`tls`](#tls)
 - [`docker`](#docker)
 
 ## Git operations
@@ -1823,6 +1824,69 @@ The optional `root_ca_file` adds PEM certificates to the system trust roots used
 is useful with a local intercepting proxy and is independent of `client_certificate`, which
 authenticates the client to the server. Relative certificate paths resolve from the workflow or
 action directory.
+
+## `tls`
+
+Issue a temporary server certificate for a local process or plugin. Each execution creates its
+own CA and server key. Pass the server certificate and key to the service, and pass the CA
+certificate to clients that should trust that service.
+
+```yaml
+- id: endpoint_tls
+  type: tls
+```
+
+Omitting `hosts` covers `localhost`, `127.0.0.1`, and `::1`. Set `hosts` to replace the entire list
+with the DNS names and IP addresses clients use in their URLs. A name can end in a DNS root dot.
+Use bare names or addresses and leave out URL schemes, ports, brackets, and wildcards.
+
+```yaml
+- id: endpoint_tls
+  type: tls
+  with: {hosts: [api.test, 127.0.0.1]}
+```
+
+| Output | Absolute path to a PEM file |
+| --- | --- |
+| `cert_file` | Server certificate for the configured hosts. |
+| `key_file` | Server private key, readable only by the owner. |
+| `ca_file` | CA certificate used by clients to verify the server. |
+
+Both certificates are valid for 24 hours after issuance. The CA private key is used in memory.
+The files live in a private temporary directory on the host. Wuko removes that directory after
+managed services stop and `finally` finishes, including when a step fails or the run is canceled.
+If the Wuko process is forcibly terminated, files may remain. Each new execution creates and
+manages its own directory.
+
+### Test a local HTTPS service
+
+The runnable example uses Python 3 to start a local HTTPS server on an available port. Wuko's
+`http` step sends a verified request using the generated CA. [Local HTTPS workflow](../examples/tls-local.yaml)
+
+```sh
+wuko run --file examples/tls-local.yaml --once
+```
+
+### Pass a certificate to a plugin
+
+A server plugin that accepts certificate paths in its configuration can take them from the
+`tls` step. In this example, `example.api` represents an installed plugin with `cert_file` and
+`key_file` inputs and a `url` output. The client uses `root_ca_file` for the CA certificate.
+
+```yaml
+- id: endpoint_tls
+  type: tls
+- id: api
+  type: example.api
+  with:
+    cert_file: '{{ .steps.endpoint_tls.cert_file }}'
+    key_file: '{{ .steps.endpoint_tls.key_file }}'
+- id: check
+  type: http
+  with:
+    url: '{{ .steps.api.url }}'
+    root_ca_file: '{{ .steps.endpoint_tls.ca_file }}'
+```
 
 ## `docker`
 

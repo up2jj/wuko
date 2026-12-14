@@ -1,0 +1,14 @@
+- id: basic
+  title: Issue a local TLS certificate
+  description: Generate a server certificate, its private key, and a CA certificate for local HTTPS.
+  workflow: |
+    version: 1
+    name: tls-basic
+    steps:
+      - id: endpoint_tls
+        type: tls
+  files: {}
+  prerequisites: []
+  expected: Publishes cert_file, key_file, and ca_file as absolute paths and removes the files during workflow cleanup.
+  check: ""
+  run: true

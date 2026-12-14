@@ -507,6 +507,14 @@ time:
     - "Omitting value captures the current time. parse_format requires value. add accepts calendar adjustments and duration; format uses Go time layouts."
   defaults: {}
   choices: {}
+tls:
+  required: []
+  rules:
+    - "hosts replaces the defaults with a nonempty list of DNS names or IP addresses."
+    - "Each execution writes separate server credentials and a CA certificate to a private directory on the host. Wuko removes the directory after workflow cleanup."
+  defaults:
+    hosts: ["localhost", "127.0.0.1", "::1"]
+  choices: {}
 transform:
   required:
     - "from"
