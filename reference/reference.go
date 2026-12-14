@@ -236,7 +236,7 @@ func (c *Catalog) Search(query string) []Entry {
 	return results
 }
 
-var topicNames = []string{"agents", "cli", "getting-started", "reference", "execution", "workflow-control", "workflow-discovery", "templates", "template-functions", "executors", "finally", "return", "variable-imports", "validation", "plugins", "security", "secrets", "forms", "git-hooks", "git-changes", "worktrees", "filesystem-operations", "docker-operations", "extract", "script-sdk", "github-actions", "graceful-shutdown"}
+var topicNames = []string{"agents", "cli", "getting-started", "reference", "execution", "workflow-control", "workflow-discovery", "templates", "template-functions", "executors", "finally", "return", "variable-imports", "validation", "plugins", "security", "secrets", "forms", "git-hooks", "services", "git-changes", "worktrees", "filesystem-operations", "docker-operations", "extract", "script-sdk", "github-actions", "graceful-shutdown"}
 
 func stepManual(name string) (string, string, error) {
 	if file, ok := map[string]string{"file": "filesystem-operations", "docker": "docker-operations", "extract": "extract"}[name]; ok {
