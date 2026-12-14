@@ -161,7 +161,7 @@ keys, agent authentication, jump hosts, and host-key checking using its configur
 `BatchMode=yes`, so keys must be usable without login prompts and host trust must already be
 configured. Password prompts, terminal allocation, scripted PTY interactions, step-level `user`
 switching, and managed `process` steps are rejected. The remote host needs Linux with `/proc`,
-a POSIX shell, GNU coreutils, `setsid`, and `/bin/kill`.
+a POSIX shell, GNU or uutils coreutils, `setsid`, and `/bin/kill`.
 
 The remote environment is preserved: local `PATH`, `HOME`, credentials, and other values are
 not sent unless listed in `forward_env` or explicitly set under executor `env`. A shell step's

@@ -8,7 +8,7 @@ for tool in sh setsid stat head cat mktemp mkdir chmod mv ln rm sleep dirname sy
   command -v "$tool" >/dev/null || { echo "SSH executor requires $tool" >&2; exit 1; }
 done
 [ -x /bin/kill ] || { echo 'SSH executor requires /bin/kill' >&2; exit 1; }
-case "$(stat --version)" in *GNU*) ;; *) echo 'SSH executor requires GNU coreutils' >&2; exit 1;; esac
+stat -c '%s %f %Y' -- / >/dev/null 2>&1 || { echo 'SSH executor requires stat -c (GNU or uutils coreutils)' >&2; exit 1; }
 cd -- "$1"
 umask 077
 mktemp -d /tmp/wuko-ssh.XXXXXXXXXX
