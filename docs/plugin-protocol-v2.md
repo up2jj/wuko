@@ -189,6 +189,33 @@ The refusal is retryable and applies to that callback only; the parent request i
 for an outstanding callback to complete before reissuing. A plugin that keeps issuing callbacks
 while ignoring refusals is treated as a protocol failure and its connection is torn down.
 
+### `host.event.emit`
+
+Declare `host.event.emit` in the step's `host_callbacks` and call it from an active `step.run`.
+Use a Wuko build with plugin event support newer than v0.23.0. The callback uses v2 framing and
+the same envelope in later protocols.
+
+```json
+{"id":"plugin-23","method":"host.event.emit","params":{"parent_id":"9","name":"status.changed","payload":{"status":"ready"}}}
+{"id":"plugin-23","result":{}}
+```
+
+The host assigns the emitting step ID and plugin namespace to the event. `name` starts with an
+ASCII letter, digit, or underscore. Subsequent characters can also include a dot or hyphen.
+`payload` is any JSON value, including `null`. The reply acknowledges admission to all active
+matching queues in the owning workflow run. Publishing with no matches succeeds. Each matching
+observer receives one copy, and its body runs asynchronously.
+
+- `invalid_event` reports malformed event parameters.
+- `event_unavailable` reports a callback outside a workflow's `step.run`.
+- `event_queue_full` reports that at least one matching observer has reached its limit. No
+  observer received the publication, so the plugin may retry according to its own policy.
+- `event_too_large` reports a payload over the 1 MiB observer queue limit when at least one
+  observer matches. Retrying cannot succeed.
+- `event_stream_closed` reports that the owning workflow stopped accepting events.
+
+See [plugin event observation](workflow-control.md#plugin-events) for queue limits and shutdown.
+
 ### `host.template.validate`
 
 Validates external template content against the workflow's named templates and function set:

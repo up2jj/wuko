@@ -637,7 +637,7 @@ func validateInitializeDeclarations(namespace, protocol string, initialized init
 		}
 		seenCallbacks := make(map[string]bool)
 		for _, callback := range item.HostCallbacks {
-			known := callback == "host.template.validate" || callback == "host.template.render" || callback == "host.function.call" || (callback == hostTerminalAcquire && protocol == ProtocolV4)
+			known := callback == "host.template.validate" || callback == "host.template.render" || callback == "host.function.call" || callback == hostEventEmit || (callback == hostTerminalAcquire && protocol == ProtocolV4)
 			if seenCallbacks[callback] || !known {
 				return fmt.Errorf("plugin %q has invalid or duplicate host callback %q", namespace, callback)
 			}
@@ -824,6 +824,7 @@ func (s *pluginStep) Validate(ctx context.Context, request step.Request) error {
 		params = map[string]any{"type": s.name, "with": s.raw, "context": stepContext(request, s.plugin.protocol)}
 	}
 	if s.plugin.protocol != ProtocolV1 {
+		request.PublishPluginEvent = nil
 		return s.plugin.client.callWithOptions(ctx, "step.validate", params, &struct{}{}, callOptions{host: s.hostCallbacks(request)})
 	}
 	return s.plugin.client.call(ctx, "step.validate", params, &struct{}{}, nil)
@@ -1098,6 +1099,8 @@ func (s *pluginStep) hostCallbacks(request step.Request) hostCall {
 			return nil, fmt.Errorf("plugin step %q did not declare host callback %q", s.name, method)
 		}
 		switch method {
+		case hostEventEmit:
+			return s.emitEvent(ctx, request, raw)
 		case "host.template.validate":
 			var params struct {
 				ParentID string `json:"parent_id"`

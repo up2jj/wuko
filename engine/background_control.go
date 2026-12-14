@@ -38,14 +38,17 @@ type BackgroundControlRequest struct {
 	RunDir string
 	// Env is the workflow environment visible where the control was declared. Controls that
 	// run commands start from it instead of the bare host environment.
-	Env    map[string]string
-	Render func(any) (any, error)
+	Env                   map[string]string
+	Render                func(any) (any, error)
+	SubscribePluginEvents func([]PluginEventMatch, int) (*PluginEventSubscription, error)
 }
 
 type BackgroundControlProgram struct {
 	Result step.Result
 	Run    func(context.Context, BackgroundControlRuntime) (BackgroundControlSummary, error)
 	Close  func() error
+	// DeferErrors preserves sibling jobs until their own scopes end.
+	DeferErrors bool
 }
 
 type BackgroundControlRuntime struct {
@@ -135,8 +138,13 @@ func (e *Engine) executeBackgroundControl(ctx context.Context, definition *workf
 	report(options, ProgressEvent{Kind: StepStarted, Status: StatusRunning, Time: started, WorkflowName: definition.Name, Depth: options.depth, StepID: workflowStep.ID, StepType: kind, Index: index, Total: total})
 
 	baseline := cloneState(state)
+	var subscribe func([]PluginEventMatch, int) (*PluginEventSubscription, error)
+	if options.runtime != nil {
+		subscribe = options.runtime.pluginEvents.subscribe
+	}
 	program, err := control.Launch(ctx, BackgroundControlRequest{
 		Step: workflowStep, RunDir: options.RunDir, Env: maps.Clone(state.Env),
+		SubscribePluginEvents: subscribe,
 		Render: func(value any) (any, error) {
 			return renderValue(options.renderer, value, templateData(definition, options.RunDir, options.Interactive, state), "")
 		},
@@ -156,7 +164,8 @@ func (e *Engine) executeBackgroundControl(ctx context.Context, definition *workf
 	jobOptions.stepRunID = ""
 	jobOptions.Interactive = false
 	jobOptions.Stdin = nil
-	if err := options.runtime.background.start(workflowStep.ID, kind, func(jobCtx context.Context) error {
+	service := step.ServiceOptions{KeepAlive: true, FailFast: !program.DeferErrors}
+	if err := options.runtime.background.StartService(workflowStep.ID, kind, service, func(jobCtx context.Context) error {
 		return e.runBackgroundProgram(jobCtx, definition, workflowStep, jobOptions, baseline, control, program)
 	}); err != nil {
 		if program.Close != nil {

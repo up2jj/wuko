@@ -32,8 +32,9 @@ Wuko has eight controls for scheduling, repeating, recovering, or monitoring ope
 
 `observe` opens and validates its selected source, publishes a ready result, and continues the
 foreground workflow while its body runs in the background. After the foreground sequence succeeds,
-Wuko waits for every active observer until interruption. Background jobs are always joined before
-workflow `finally` and managed-resource cleanup begin.
+filesystem, HTTP, and shell observers keep the workflow running until interruption. Plugin event
+observers close their intake and finish processing queued events. Background jobs are always
+joined before workflow `finally` and managed-resource cleanup begin.
 
 ```yaml
 steps:
@@ -67,7 +68,8 @@ would otherwise reach: a match on a path or on any directory above it excludes t
 `node_modules` excludes the whole subtree. Use it for generated trees, which are watched by
 default because a pattern such as `**/*.go` genuinely can match inside them.
 
-The body runs immediately once, then receives an `.observe` binding on each trigger. Every source
+Filesystem, HTTP, and shell observers run the body immediately once, then receive an `.observe`
+binding on each trigger. Every source
 provides `initial`, the one-based `iteration`, and `source`. Filesystem runs additionally provide
 `.observe.filesystem.paths` and sorted `.observe.filesystem.changes` records containing `path` and
 `operations`. Each run starts from a private snapshot taken when the control was declared; later
@@ -181,7 +183,8 @@ their first request during readiness, so a first request that fails is a launch 
         with: {command: ./reconcile}
 ```
 
-Body failures are reported but do not stop observation, whatever `on_error` says. A workflow `return` deliberately cancels and joins observers
+For filesystem, HTTP, and shell sources, body failures are reported and observation continues,
+whatever `on_error` says. A workflow `return` deliberately cancels and joins observers
 without turning that shutdown into a failure. The immutable launch result at `steps.<id>` contains
 `status: observing`, source type and readiness metadata, `debounce`, `on_change`, and `on_error`;
 it is never mutated from a background goroutine.
@@ -190,6 +193,56 @@ Version 1 permits the control only in the main sequential workflow flow, includi
 `env` and `working_directory` scopes. It is rejected in actions, lifecycle hooks, cleanup,
 executors, worktree blocks, concurrent or fan-out bodies, and nested observers. Use workflow `finally` for shutdown
 work; it runs after the observer body and its child processes have stopped.
+
+### Plugin events
+
+Use `plugin_event` to react to [events emitted by plugin steps](plugins.md#publishing-workflow-events)
+in the same workflow run. Declare the observer before the emitters so the subscription is ready
+when they start. Each `match` entry pairs a step ID (`from`) with an exact event name. A match on
+any pair delivers one copy to this observer.
+
+For example, if `demo.watch` emits `status.changed` and `demo.upload` emits `artifact.ready`, the
+following observer handles both event types with the same steps.
+
+```yaml
+version: 1
+name: plugin-events
+steps:
+  - id: events
+    observe:
+      source:
+        type: plugin_event
+        with:
+          queue_size: 256
+          match:
+            - {from: watch, name: status.changed}
+            - {from: upload, name: artifact.ready}
+      steps:
+        - id: show
+          type: print
+          with:
+            message: '{{ .observe.plugin_event.from }} emitted {{ .observe.plugin_event.name }}'
+  - id: watch
+    type: demo.watch
+  - id: upload
+    type: demo.upload
+```
+
+Every accepted event starts a separate body run when the observer is free, in the order the
+observer accepted the events. `.observe.initial` is `false`, and `.observe.plugin_event`
+provides `from`, `plugin` (the plugin namespace), `name`, and `payload`. This source rejects
+explicit `debounce` and `on_change` settings.
+
+Each observer has its own queue. `queue_size` is a positive integer and defaults to `128` events.
+It counts events waiting to run. The total JSON payload size of waiting events is limited to 1 MiB
+per observer. If admitting an event would exceed either limit for a matching observer, the publication returns
+`event_queue_full` to the plugin and is rejected for all matching observers. A single payload
+larger than 1 MiB is rejected with `event_too_large` whenever an observer matches.
+
+After ordinary foreground completion, Wuko closes intake and runs all queued reactions before
+`finally`. A failed reaction is reported immediately and remaining reactions still run. The
+workflow returns an error after draining, with the error available in `finally`. Foreground
+failure, explicit `return`, and interruption use the workflow's cancellation path.
 
 ## Try and catch
 

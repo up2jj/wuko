@@ -31,6 +31,7 @@ remains available for maintaining existing plugins.
 - [Create and publish a marketplace plugin](#create-and-publish-a-marketplace-plugin)
 - [Version resolution and conflicts](#version-resolution-and-conflicts)
 - [Helpers](#helpers)
+- [Publishing workflow events](#publishing-workflow-events)
 - [Protocol selection](#protocol-selection)
 - [Lifecycle](#lifecycle)
 
@@ -371,6 +372,28 @@ workflow's helper set, while dependency workflows keep their own sets.
 The helper list is fixed by `initialize`; `plugin.start` may prepare configuration or state used by
 calls but cannot add or remove helpers. Commands such as `wuko validate` can evaluate environment or
 action-reference templates, so they may start a plugin when those values call a helper.
+
+## Publishing workflow events
+
+A plugin step can publish named events while it runs. The Go SDK exposes
+`RunRequest.Emit(ctx, name, payload)` for a step that declares `sdk.HostEventEmit`.
+
+```go
+err := sdk.RegisterStep(plug, "watch", sdk.StepHandler[struct{}]{
+    Run: func(ctx context.Context, req sdk.RunRequest[struct{}]) (sdk.Result, error) {
+        err := req.Emit(ctx, "status.changed", map[string]any{"status": "ready"})
+        return sdk.Result{}, err
+    },
+}, sdk.WithHostCallbacks(sdk.HostEventEmit))
+```
+
+An emitter built with the Go SDK needs a version of the SDK with `Emit`, and the Wuko host must
+support [`host.event.emit`](plugin-protocol-v2.md#hosteventemit). A successful call means the event
+was accepted by the currently matching observers. Their reactions run in the background. Use
+`errors.As` with `*sdk.Error` to inspect callback codes such as `event_queue_full`.
+
+Workflow authors wire the step ID and event name into a
+[`plugin_event` observer](workflow-control.md#plugin-events).
 
 ## Protocol selection
 

@@ -106,6 +106,8 @@ type Request struct {
 	// Services registers ready, lifecycle-managed background work in the nearest workflow or
 	// executor scope. It is nil when a runner is invoked outside the engine.
 	Services ServiceLauncher
+	// PublishPluginEvent sends an event to the current workflow's active observers.
+	PublishPluginEvent func(context.Context, PluginEvent) error
 	// Workflows invokes another discovered workflow through the host that owns this engine.
 	// It is nil when a runner is invoked directly, and the engine populates it only for
 	// runners that implement WorkflowAware. A host that supports no workflow calls still

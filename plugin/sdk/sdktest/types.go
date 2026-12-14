@@ -114,6 +114,7 @@ type Callbacks struct {
 	ValidateTemplate func(context.Context, string) error
 	RenderTemplate   func(context.Context, string, map[string]any) (string, error)
 	CallFunction     func(context.Context, string, []any) (any, error)
+	EmitEvent        func(context.Context, string, json.RawMessage) error
 }
 
 type options struct {

@@ -329,6 +329,7 @@ func (e *Engine) run(ctx context.Context, definition *workflow.Definition, optio
 		if mainErr != nil || state.didReturn {
 			options.runtime.background.stop(errBackgroundStopped)
 		}
+		options.runtime.pluginEvents.seal()
 		if count := options.runtime.background.count(); count > 0 {
 			report(options, ProgressEvent{Kind: BackgroundJoining, Status: StatusRunning, Time: time.Now(), WorkflowName: definition.Name, Depth: options.depth, Started: count})
 		}
@@ -991,6 +992,10 @@ func (e *Engine) makeRequest(ctx context.Context, definition *workflow.Definitio
 	if inlineWorkflowAware {
 		inlineWorkflows = boundInlineWorkflowRunner{engine: e, definition: definition, options: options, state: cloneState(state), operationID: operationID}
 	}
+	var publishPluginEvent func(context.Context, step.PluginEvent) error
+	if options.runtime != nil {
+		publishPluginEvent = options.runtime.pluginEvents.publish
+	}
 	return step.Request{
 		UI: func(message useroutput.Message) {
 			report(options, ProgressEvent{Kind: MessagePrinted, Time: time.Now(), WorkflowName: definition.Name, StepID: stepID, Depth: options.depth, Message: message})
@@ -1008,8 +1013,9 @@ func (e *Engine) makeRequest(ctx context.Context, definition *workflow.Definitio
 		}),
 		Executor: options.Executor, ElevatedExecutor: options.ElevatedExecutor,
 		ElevationAllowed: options.ElevationAllowed, InsideExecutor: options.insideExecutor,
-		Services:  reportingServiceLauncher{launcher: options.services, options: options, workflowName: definition.Name},
-		Workflows: workflows, InlineWorkflows: inlineWorkflows,
+		Services:           reportingServiceLauncher{launcher: options.services, options: options, workflowName: definition.Name},
+		PublishPluginEvent: publishPluginEvent,
+		Workflows:          workflows, InlineWorkflows: inlineWorkflows,
 		Secret: resolveSecret, Helpers: definition.Helpers(), HelperContext: ctx,
 		ReplaceProcess: processReplacementHook(stepID, options, operationID),
 	}

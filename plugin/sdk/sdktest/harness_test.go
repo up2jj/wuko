@@ -19,6 +19,36 @@ type testConfig struct {
 	Name string `json:"name"`
 }
 
+func TestPluginEventSDKReturnsEncodingAndHostErrors(t *testing.T) {
+	t.Parallel()
+	served, err := sdk.New("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sdk.RegisterStep(served, "emit", sdk.StepHandler[struct{}]{
+		Run: func(ctx context.Context, request sdk.RunRequest[struct{}]) (sdk.Result, error) {
+			if err := request.Emit(ctx, "ready", make(chan int)); err == nil {
+				return sdk.Result{}, fmt.Errorf("non-JSON payload succeeded")
+			}
+			return sdk.Result{}, request.Emit(ctx, "ready", []any{1, "two"})
+		},
+	}, sdk.WithHostCallbacks(sdk.HostEventEmit)); err != nil {
+		t.Fatal(err)
+	}
+	host := Start(t, served, WithCallbacks(Callbacks{
+		EmitEvent: func(_ context.Context, name string, payload json.RawMessage) error {
+			if name != "ready" || string(payload) != `[1,"two"]` {
+				return fmt.Errorf("unexpected event %s with payload %s", name, payload)
+			}
+			return &sdk.Error{Code: "event_queue_full", Err: errors.New("observer queue is full")}
+		},
+	}))
+	response := host.CallStep(StepRequest{Type: "acme.emit"}).Await()
+	if response.Error == nil || response.Error.Code != "event_queue_full" {
+		t.Fatalf("event response = %v, want event_queue_full", response.Error)
+	}
+}
+
 func TestHarnessCallbackResultPreservesJSONNumber(t *testing.T) {
 	want := json.Number("9007199254740993")
 	plugin, err := sdk.New("acme")

@@ -195,7 +195,7 @@ func RegisterStep[Config any](plugin *Plugin, name string, handler StepHandler[C
 		if stderr == nil {
 			stderr = io.Discard
 		}
-		return handler.Run(ctx, RunRequest[Config]{Config: config, Context: stepContext, Host: host, Stdout: stdout, Stderr: stderr, Executor: executor, ready: ready})
+		return handler.Run(ctx, RunRequest[Config]{Config: config, Context: stepContext, Host: host, Stdout: stdout, Stderr: stderr, Executor: executor, ready: ready, emit: host.emitEvent})
 	}
 	if handler.Cleanup != nil {
 		registered.cleanup = func(ctx context.Context, raw json.RawMessage, result Result) error {

@@ -42,6 +42,10 @@ func (control *Control) Validate(_ context.Context, workflowStep workflow.Step) 
 	if err := group.Validate(); err != nil {
 		return err
 	}
+	if group.Source.Type == workflow.ObservePluginEvent {
+		_, err := decodePluginEventConfig(group.Source.With, false)
+		return err
+	}
 	if err := control.sources.Validate(group.Source.Type, group.Source.With); err != nil {
 		return fmt.Errorf("observe source %s: %w", group.Source.Type, err)
 	}
@@ -60,6 +64,9 @@ func (control *Control) Launch(ctx context.Context, request engine.BackgroundCon
 	raw, ok := rendered.(map[string]any)
 	if !ok {
 		return engine.BackgroundControlProgram{}, fmt.Errorf("rendered source configuration has type %T", rendered)
+	}
+	if group.Source.Type == workflow.ObservePluginEvent {
+		return launchPluginEvents(request, raw)
 	}
 	source, err := control.sources.Open(ctx, group.Source.Type, OpenRequest{RunDir: request.RunDir, Env: request.Env, Config: raw})
 	if err != nil {

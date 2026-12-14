@@ -258,8 +258,9 @@ type runRuntime struct {
 	coordination *runCoordination
 	// cleanups is the run-level managed-resource scope, released once the root run
 	// finishes. Background control bodies scope their own iteration instead.
-	cleanups   cleanupScope
-	background *backgroundSupervisor
+	cleanups     cleanupScope
+	background   *backgroundSupervisor
+	pluginEvents pluginEventStream
 	// replaced records that the final step handed the process to a replacement program.
 	replaced atomic.Bool
 	// sensitive collects values steps declared sensitive, for redacting captured values.

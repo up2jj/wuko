@@ -600,11 +600,28 @@ func (harness *Harness) handleCallback(request callbackRequest) {
 			callbackErr = err
 			result = map[string]any{"value": value}
 		}
+	case string(sdk.HostEventEmit):
+		var params struct {
+			Name    string          `json:"name"`
+			Payload json.RawMessage `json:"payload"`
+		}
+		if err := decodeCallbackParams(request.Params, &params); err != nil {
+			callbackErr = fmt.Errorf("decoding event callback: %w", err)
+		} else if harness.callbacks.EmitEvent == nil {
+			callbackErr = fmt.Errorf("event callback is not configured")
+		} else {
+			callbackErr = harness.callbacks.EmitEvent(parent.ctx, params.Name, params.Payload)
+		}
 	default:
 		callbackErr = fmt.Errorf("unsupported host callback %q", request.Method)
 	}
 	if callbackErr != nil {
-		harness.writeCallbackResponse(request.ID, nil, &ResponseError{Code: "host_callback", Message: callbackErr.Error()})
+		code := "host_callback"
+		var coded *sdk.Error
+		if errors.As(callbackErr, &coded) && coded.Code != "" {
+			code = coded.Code
+		}
+		harness.writeCallbackResponse(request.ID, nil, &ResponseError{Code: code, Message: callbackErr.Error()})
 		return
 	}
 	harness.writeCallbackResponse(request.ID, result, nil)

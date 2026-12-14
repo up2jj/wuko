@@ -40,6 +40,34 @@ steps:
 	}
 }
 
+func TestPluginEventObserveScheduling(t *testing.T) {
+	t.Parallel()
+	for _, setting := range []string{"", "debounce: 0s\n", "on_change: queue\n"} {
+		t.Run(strings.TrimSpace(setting), func(t *testing.T) {
+			t.Parallel()
+			var group ObserveGroup
+			err := yaml.Unmarshal([]byte(setting+`source: {type: plugin_event}
+steps: [{id: print, type: print, with: {message: ok}}]
+`), &group)
+			if setting != "" {
+				if err == nil || !strings.Contains(err.Error(), "does not support debounce or on_change") {
+					t.Fatalf("plugin_event scheduling error = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := group.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			if group.EffectiveDebounce() != 0 || group.EffectiveOnChange() != ObserveFIFO {
+				t.Fatalf("plugin_event scheduling = %s, %q", group.EffectiveDebounce(), group.EffectiveOnChange())
+			}
+		})
+	}
+}
+
 func TestObserveControlRejectsInvalidDeclarations(t *testing.T) {
 	validBody := []Step{{ID: "body", Type: "shell", With: map[string]any{"command": "true"}}}
 	validSource := ObserveSource{Type: "filesystem", With: map[string]any{"paths": []any{"**"}}}

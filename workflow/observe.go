@@ -8,9 +8,12 @@ import (
 )
 
 const (
+	ObservePluginEvent = "plugin_event"
+
 	ObserveRestart = "restart"
 	ObserveQueue   = "queue"
 	ObserveSkip    = "skip"
+	ObserveFIFO    = "fifo"
 
 	// ObserveFail stops observation on the first source failure and fails the workflow.
 	// ObserveContinue reports the failure and keeps observing, for sources whose failures
@@ -70,10 +73,20 @@ func (group *ObserveGroup) UnmarshalYAML(node *yaml.Node) error {
 	}
 	*group = ObserveGroup(decoded)
 	group.hasDebounce = hasMappingField(node, "debounce")
+	if group.Source.Type == ObservePluginEvent {
+		if group.hasDebounce || hasMappingField(node, "on_change") {
+			return fmt.Errorf("observe source %s does not support debounce or on_change", ObservePluginEvent)
+		}
+		group.Debounce = 0
+		group.OnChange = ""
+	}
 	return nil
 }
 
 func (group ObserveGroup) EffectiveDebounce() time.Duration {
+	if group.Source.Type == ObservePluginEvent {
+		return 0
+	}
 	if !group.hasDebounce && group.Debounce == 0 {
 		return defaultObserveDebounce
 	}
@@ -81,6 +94,9 @@ func (group ObserveGroup) EffectiveDebounce() time.Duration {
 }
 
 func (group ObserveGroup) EffectiveOnChange() string {
+	if group.Source.Type == ObservePluginEvent {
+		return ObserveFIFO
+	}
 	if group.OnChange == "" {
 		return ObserveRestart
 	}
@@ -103,13 +119,19 @@ func (group ObserveGroup) Validate() error {
 	if len(group.Steps) == 0 {
 		return fmt.Errorf("observe must contain at least one step")
 	}
-	if group.EffectiveDebounce() < 0 {
-		return fmt.Errorf("observe debounce must not be negative")
-	}
-	switch group.EffectiveOnChange() {
-	case ObserveRestart, ObserveQueue, ObserveSkip:
-	default:
-		return fmt.Errorf("observe on_change must be restart, queue, or skip")
+	if group.Source.Type == ObservePluginEvent {
+		if group.Debounce != 0 || group.OnChange != "" {
+			return fmt.Errorf("observe source %s does not support debounce or on_change", ObservePluginEvent)
+		}
+	} else {
+		if group.EffectiveDebounce() < 0 {
+			return fmt.Errorf("observe debounce must not be negative")
+		}
+		switch group.EffectiveOnChange() {
+		case ObserveRestart, ObserveQueue, ObserveSkip:
+		default:
+			return fmt.Errorf("observe on_change must be restart, queue, or skip")
+		}
 	}
 	switch group.EffectiveOnError() {
 	case ObserveFail, ObserveContinue:

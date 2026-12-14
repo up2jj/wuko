@@ -98,6 +98,7 @@ type RunRequest[Config any] struct {
 	// refuses to run such a step inside another plugin's executor.
 	Executor ExecutorSession
 	ready    func(Result) error
+	emit     func(context.Context, string, any) error
 }
 
 // Ready reports that a service step has completed startup. It returns an error
@@ -107,6 +108,15 @@ func (request RunRequest[Config]) Ready(result Result) error {
 		return fmt.Errorf("step readiness is unavailable: no service handler is registered")
 	}
 	return request.ready(result)
+}
+
+// Emit publishes a JSON-compatible payload to observers in the running workflow.
+// The step must declare HostEventEmit. A nil error acknowledges queue admission.
+func (request RunRequest[Config]) Emit(ctx context.Context, name string, payload any) error {
+	if request.emit == nil {
+		return fmt.Errorf("plugin event publishing is unavailable")
+	}
+	return request.emit(ctx, name, payload)
 }
 
 // ServiceRequest contains the configuration available while discovering a
@@ -159,6 +169,7 @@ const (
 	HostTemplateValidate HostCapability = "host.template.validate"
 	HostTemplateRender   HostCapability = "host.template.render"
 	HostFunctionCall     HostCapability = "host.function.call"
+	HostEventEmit        HostCapability = "host.event.emit"
 	// HostTerminal (v4) lets a step take over the user's terminal with Host.Terminal.
 	HostTerminal HostCapability = "host.terminal.acquire"
 )
@@ -271,7 +282,7 @@ func WithHostCallbacks(callbacks ...HostCapability) StepOption {
 		seen := make(map[HostCapability]bool, len(callbacks))
 		for _, callback := range callbacks {
 			switch callback {
-			case HostTemplateValidate, HostTemplateRender, HostFunctionCall, HostTerminal:
+			case HostTemplateValidate, HostTemplateRender, HostFunctionCall, HostTerminal, HostEventEmit:
 			default:
 				return fmt.Errorf("unsupported host callback %q", callback)
 			}
@@ -458,6 +469,17 @@ func (host hostClient) CallFunction(ctx context.Context, name string, args []any
 	}
 	err := callHost(ctx, string(HostFunctionCall), map[string]any{"name": name, "args": args}, &result)
 	return result.Value, err
+}
+
+func (host hostClient) emitEvent(ctx context.Context, name string, payload any) error {
+	if err := host.require(HostEventEmit); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("encoding plugin event payload: %w", err)
+	}
+	return callHost(ctx, string(HostEventEmit), map[string]any{"name": name, "payload": json.RawMessage(encoded)}, nil)
 }
 
 func (host hostClient) Secret(ctx context.Context, reference string) (string, error) {
