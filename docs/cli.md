@@ -16,6 +16,7 @@ configuration entirely.
 - [Install and share workflows](#install-and-share-workflows)
 - [Plugins](#plugins)
 - [Git hooks](#git-hooks)
+- [Workflow services](#workflow-services)
 - [Coding-agent skills](#coding-agent-skills)
 - [Workflow shims](#workflow-shims)
 - [Shell completion](#shell-completion)
@@ -320,6 +321,20 @@ wuko git hook uninstall
 ```
 
 See [Git hooks](git-hooks.md).
+
+## Workflow services
+
+```sh
+wuko service install backup --file ./backup.yaml --scope user
+wuko service status backup
+wuko service stop backup
+wuko service start backup
+wuko service uninstall backup
+```
+
+Use `--scope system` for start before login and specify an existing account with `--run-as` on
+install. `stop` disables autostart until `start`. See [Workflow services](services.md) for
+permissions, logs, and boot and login behavior.
 
 ## Coding-agent skills
 

@@ -60,7 +60,7 @@ func configureHelp(root *cobra.Command) {
 	}{
 		{"workflows", "Workflows", []string{"run", "ui", "list", "tree", "validate"}},
 		{"packages", "Packages and Plugins", []string{"install", "uninstall", "plugin", "marketplace"}},
-		{"integrations", "Integrations", []string{"git", "agent", "shim", "completion"}},
+		{"integrations", "Integrations", []string{"git", "agent", "shim", "completion", "service"}},
 		{"help", "Help and Reference", []string{"help", "reference"}},
 	}
 	for _, group := range groups {
@@ -177,6 +177,10 @@ func describeFlags(flags *pflag.FlagSet) []flagHelp {
 			}
 		}
 		switch flag.Name {
+		case "scope":
+			if flag.Usage == "service scope (user or system)" {
+				f.Choices = []string{"user", "system"}
+			}
 		case "env-loader":
 			f.Choices = []string{"auto", "none", "mise", "asdf", "direnv"}
 		case "format":
@@ -206,6 +210,8 @@ func argumentDescription(token string) string {
 		return "Target declared by the selected workflow"
 	case name == "NAME":
 		return "Workflow or package name; use the matching list or status command to discover values"
+	case name == "SERVICE":
+		return "Service name supplied at installation"
 	case name == "AGENT":
 		return "Available coding-agent name from wuko agent list; omit to install for every available agent"
 	case strings.HasPrefix(name, "COMMAND"):
@@ -254,6 +260,16 @@ func commandBehavior(command *cobra.Command) string {
 		return "Displays expanded workflow structure without running steps. --file - reads stdin. Loading can execute source resolvers or plugin helpers."
 	case " ui":
 		return "Starts a local browser form and executes the submitted workflow. Requires an explicit workflow form."
+	case " service install":
+		return "Registers a local workflow with systemd or launchd, enables autostart, and starts it when the session is available. System services require administrator privileges and an explicit runtime account."
+	case " service start":
+		return "Starts the named service and enables autostart at login or boot."
+	case " service stop":
+		return "Stops the named service and disables autostart until start."
+	case " service status":
+		return "Shows the named service's installation, process and autostart status, and where to find workflow logs."
+	case " service uninstall":
+		return "Stops and removes the named Wuko-managed service definition. Preserves the workflow and logs."
 	}
 	if path == " shim uninstall" {
 		return "Removes the named Wuko shims from ~/.wuko/bin, or --dir, without prompting. Refuses a file Wuko did not generate and leaves workflows and projects in place. After the last shim in that directory is removed, cleans up unchanged PATH entries managed by Wuko; preserves user-modified entries."

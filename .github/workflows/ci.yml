@@ -25,6 +25,25 @@ jobs:
           WUKO_SSH_INTEGRATION: "1"
         run: go test -race -count=1 -timeout=120s ./steps/ssh
 
+  service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: start Linux user manager
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: test services with the real systemd user manager
+        env:
+          WUKO_SERVICE_INTEGRATION: "1"
+        run: go test -race -count=1 -timeout=180s -run Integration ./service
+
   test:
     runs-on: ubuntu-latest
     env:
