@@ -204,7 +204,8 @@ The host assigns the emitting step ID and plugin namespace to the event. `name` 
 ASCII letter, digit, or underscore. Subsequent characters can also include a dot or hyphen.
 `payload` is any JSON value, including `null`. The reply acknowledges admission to all active
 matching queues in the owning workflow run. Publishing with no matches succeeds. Each matching
-observer receives one copy, and its body runs asynchronously.
+observer receives one copy, and its body runs asynchronously. Publishing also succeeds, without
+delivery, once observers have ended or the workflow has been canceled.
 
 - `invalid_event` reports malformed event parameters.
 - `event_unavailable` reports a callback outside a workflow's `step.run`.
@@ -212,7 +213,7 @@ observer receives one copy, and its body runs asynchronously.
   observer received the publication, so the plugin may retry according to its own policy.
 - `event_too_large` reports a payload over the 1 MiB observer queue limit when at least one
   observer matches. Retrying cannot succeed.
-- `event_stream_closed` reports that the owning workflow stopped accepting events.
+- `event_stream_closed` reports that a matching observer is already finishing.
 
 See [plugin event observation](workflow-control.md#plugin-events) for queue limits and shutdown.
 

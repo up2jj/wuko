@@ -231,7 +231,8 @@ steps:
 Every accepted event starts a separate body run when the observer is free, in the order the
 observer accepted the events. `.observe.initial` is `false`, and `.observe.plugin_event`
 provides `from`, `plugin` (the plugin namespace), `name`, and `payload`. This source rejects
-explicit `debounce` and `on_change` settings.
+explicit `debounce`, `on_change`, and `on_error` settings. `from` names a step of the workflow
+that declares the observer; events emitted by steps inside an action do not match.
 
 Each observer has its own queue. `queue_size` is a positive integer and defaults to `128` events.
 It counts events waiting to run. The total JSON payload size of waiting events is limited to 1 MiB
@@ -239,10 +240,17 @@ per observer. If admitting an event would exceed either limit for a matching obs
 `event_queue_full` to the plugin and is rejected for all matching observers. A single payload
 larger than 1 MiB is rejected with `event_too_large` whenever an observer matches.
 
-After ordinary foreground completion, Wuko closes intake and runs all queued reactions before
-`finally`. A failed reaction is reported immediately and remaining reactions still run. The
-workflow returns an error after draining, with the error available in `finally`. Foreground
-failure, explicit `return`, and interruption use the workflow's cancellation path.
+After ordinary foreground completion, or when a service with `exit_on_end` ends the workflow,
+Wuko runs all queued reactions before `finally`. Intake stays open while something can still
+emit: a `keep_alive` service, another observer, a service that is shutting down, or a running
+reaction. A reaction that keeps triggering its own observer therefore keeps the workflow running.
+Observers have ended by the time `defer` and `finally` run, so events emitted there succeed
+without a reaction.
+
+A failed reaction is reported immediately and remaining reactions still run. The workflow returns
+an error after draining, with the error available in `finally`. Foreground failure, explicit
+`return`, and interruption cancel the running reaction and drop queued events; reactions that
+had already failed still fail the workflow.
 
 ## Try and catch
 

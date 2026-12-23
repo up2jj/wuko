@@ -35,8 +35,15 @@ type backgroundJob struct {
 // ready background program; observation is only one client. Programs own their domain
 // state and must stop all child goroutines and resources before returning.
 type backgroundSupervisor struct {
-	ctx    context.Context
-	cancel context.CancelCauseFunc
+	// ctx covers the scope's foreground and services. It derives from drainCtx, which covers
+	// event observers: they outlive a successful scope end to handle events already accepted.
+	ctx      context.Context
+	end      context.CancelCauseFunc
+	drainCtx context.Context
+	cancel   context.CancelCauseFunc
+	// events is held by every running job that may publish. Nested service scopes have none,
+	// because the foreground that joins them holds the stream.
+	events *pluginEventStream
 
 	mu    sync.Mutex
 	phase backgroundPhase
@@ -45,8 +52,9 @@ type backgroundSupervisor struct {
 }
 
 func newBackgroundSupervisor(parent context.Context) *backgroundSupervisor {
-	ctx, cancel := context.WithCancelCause(parent)
-	return &backgroundSupervisor{ctx: ctx, cancel: cancel}
+	drainCtx, cancel := context.WithCancelCause(parent)
+	ctx, end := context.WithCancelCause(drainCtx)
+	return &backgroundSupervisor{ctx: ctx, end: end, drainCtx: drainCtx, cancel: cancel}
 }
 
 func (supervisor *backgroundSupervisor) context() context.Context { return supervisor.ctx }
@@ -70,6 +78,16 @@ func (supervisor *backgroundSupervisor) start(id, kind string, run func(context.
 }
 
 func (supervisor *backgroundSupervisor) StartService(id, kind string, options step.ServiceOptions, run func(context.Context) error) error {
+	return supervisor.launch(supervisor.ctx, supervisor.events, id, kind, options, run)
+}
+
+// startObserver starts an event observer. It holds no stream of its own, and only cancellation
+// stops it: a failure of its own leaves siblings running, and a successful scope end lets it drain.
+func (supervisor *backgroundSupervisor) startObserver(id, kind string, run func(context.Context) error) error {
+	return supervisor.launch(supervisor.drainCtx, nil, id, kind, step.ServiceOptions{KeepAlive: true}, run)
+}
+
+func (supervisor *backgroundSupervisor) launch(ctx context.Context, events *pluginEventStream, id, kind string, options step.ServiceOptions, run func(context.Context) error) error {
 	if run == nil {
 		return fmt.Errorf("background job %q requires a runner", id)
 	}
@@ -86,14 +104,22 @@ func (supervisor *backgroundSupervisor) StartService(id, kind string, options st
 		supervisor.mu.Unlock()
 		return fmt.Errorf("background job %q cannot start after cancellation: %w", id, cause)
 	}
-	jobCtx, jobCancel := context.WithCancelCause(supervisor.ctx)
+	jobCtx, jobCancel := context.WithCancelCause(ctx)
 	job := &backgroundJob{id: id, kind: kind, cancel: jobCancel, options: options}
 	supervisor.jobs = append(supervisor.jobs, job)
 	supervisor.wg.Add(1)
+	if events != nil {
+		events.hold()
+	}
 	supervisor.mu.Unlock()
 
 	go func() {
 		defer supervisor.wg.Done()
+		if events != nil {
+			// Released after the outcome below, so a failure cancels observers before they
+			// could mistake the sealed stream for an ordinary end.
+			defer events.release()
+		}
 		err := runJob(jobCtx, run)
 		supervisor.mu.Lock()
 		job.err = err
@@ -151,6 +177,10 @@ func (supervisor *backgroundSupervisor) stop(cause error) {
 	if cause == nil {
 		cause = errBackgroundStopped
 	}
+	if errors.Is(cause, errBackgroundEnded) {
+		supervisor.end(cause)
+		return
+	}
 	supervisor.cancel(cause)
 }
 
@@ -166,7 +196,11 @@ func (supervisor *backgroundSupervisor) wait() error {
 	}
 	supervisor.mu.Unlock()
 
-	cause := context.Cause(supervisor.ctx)
+	// A successful end only reaches ctx, so a cancellation while observers drained shows here.
+	cause := context.Cause(supervisor.drainCtx)
+	if cause == nil {
+		cause = context.Cause(supervisor.ctx)
+	}
 	if cause != nil && !errors.Is(cause, errBackgroundStopped) && !errors.Is(cause, errBackgroundEnded) && !cancellationOnly(cause) {
 		found := false
 		for _, err := range errs {

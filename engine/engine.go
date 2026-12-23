@@ -246,6 +246,8 @@ func (e *Engine) run(ctx context.Context, definition *workflow.Definition, optio
 	options.workflowRoot = false
 	if rootRun {
 		options.runtime.background = newBackgroundSupervisor(ctx)
+		options.runtime.pluginEvents = newPluginEventStream(options.runtime.background.drainCtx)
+		options.runtime.background.events = options.runtime.pluginEvents
 		options.services = options.runtime.background
 		defer options.runtime.background.cancel(errBackgroundStopped)
 		ctx = options.runtime.background.context()
@@ -326,18 +328,18 @@ func (e *Engine) run(ctx context.Context, definition *workflow.Definition, optio
 	state.returning = false
 	if rootRun {
 		options.runtime.background.seal()
-		if mainErr != nil || state.didReturn {
-			options.runtime.background.stop(errBackgroundStopped)
-		}
-		options.runtime.pluginEvents.seal()
-		if count := options.runtime.background.count(); count > 0 {
-			report(options, ProgressEvent{Kind: BackgroundJoining, Status: StatusRunning, Time: time.Now(), WorkflowName: definition.Name, Depth: options.depth, Started: count})
-		}
-		backgroundErr := options.runtime.background.wait()
+		// A service that ended the scope canceled the foreground, which is a successful end.
 		if options.runtime.background.endedScope() && cancellationOnly(mainErr) {
 			mainErr = nil
 		}
-		mainErr = joinBackgroundError(mainErr, backgroundErr)
+		if mainErr != nil || state.didReturn {
+			options.runtime.background.stop(errBackgroundStopped)
+		}
+		options.runtime.pluginEvents.release()
+		if count := options.runtime.background.count(); count > 0 {
+			report(options, ProgressEvent{Kind: BackgroundJoining, Status: StatusRunning, Time: time.Now(), WorkflowName: definition.Name, Depth: options.depth, Started: count})
+		}
+		mainErr = joinBackgroundError(mainErr, options.runtime.background.wait())
 	}
 	cleanupCtx := context.WithoutCancel(ctx)
 	// Only the run that owns the exit decision presents pending check failures to its finally.
@@ -993,8 +995,10 @@ func (e *Engine) makeRequest(ctx context.Context, definition *workflow.Definitio
 		inlineWorkflows = boundInlineWorkflowRunner{engine: e, definition: definition, options: options, state: cloneState(state), operationID: operationID}
 	}
 	var publishPluginEvent func(context.Context, step.PluginEvent) error
-	if options.runtime != nil {
-		publishPluginEvent = options.runtime.pluginEvents.publish
+	if options.runtime != nil && options.runtime.pluginEvents != nil {
+		publishPluginEvent = func(_ context.Context, event step.PluginEvent) error {
+			return options.runtime.pluginEvents.publish(options.runID, event)
+		}
 	}
 	return step.Request{
 		UI: func(message useroutput.Message) {

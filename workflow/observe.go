@@ -24,6 +24,8 @@ const (
 	defaultObserveDebounce = 300 * time.Millisecond
 )
 
+var errPluginEventPolicy = fmt.Errorf("observe source %s does not support debounce, on_change, or on_error", ObservePluginEvent)
+
 // ObserveSource selects one event producer and carries its source-specific configuration.
 type ObserveSource struct {
 	Type string         `yaml:"type"`
@@ -74,11 +76,12 @@ func (group *ObserveGroup) UnmarshalYAML(node *yaml.Node) error {
 	*group = ObserveGroup(decoded)
 	group.hasDebounce = hasMappingField(node, "debounce")
 	if group.Source.Type == ObservePluginEvent {
-		if group.hasDebounce || hasMappingField(node, "on_change") {
-			return fmt.Errorf("observe source %s does not support debounce or on_change", ObservePluginEvent)
+		if group.hasDebounce || hasMappingField(node, "on_change") || hasMappingField(node, "on_error") {
+			return errPluginEventPolicy
 		}
 		group.Debounce = 0
 		group.OnChange = ""
+		group.OnError = ""
 	}
 	return nil
 }
@@ -120,8 +123,8 @@ func (group ObserveGroup) Validate() error {
 		return fmt.Errorf("observe must contain at least one step")
 	}
 	if group.Source.Type == ObservePluginEvent {
-		if group.Debounce != 0 || group.OnChange != "" {
-			return fmt.Errorf("observe source %s does not support debounce or on_change", ObservePluginEvent)
+		if group.Debounce != 0 || group.OnChange != "" || group.OnError != "" {
+			return errPluginEventPolicy
 		}
 	} else {
 		if group.EffectiveDebounce() < 0 {

@@ -260,7 +260,7 @@ type runRuntime struct {
 	// finishes. Background control bodies scope their own iteration instead.
 	cleanups     cleanupScope
 	background   *backgroundSupervisor
-	pluginEvents pluginEventStream
+	pluginEvents *pluginEventStream
 	// replaced records that the final step handed the process to a replacement program.
 	replaced atomic.Bool
 	// sensitive collects values steps declared sensitive, for redacting captured values.

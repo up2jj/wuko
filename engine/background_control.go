@@ -47,8 +47,9 @@ type BackgroundControlProgram struct {
 	Result step.Result
 	Run    func(context.Context, BackgroundControlRuntime) (BackgroundControlSummary, error)
 	Close  func() error
-	// DeferErrors preserves sibling jobs until their own scopes end.
-	DeferErrors bool
+	// ObservesEvents marks a consumer of the plugin event stream. It runs until the stream is
+	// sealed, survives a successful scope end, and reports its failure without stopping siblings.
+	ObservesEvents bool
 }
 
 type BackgroundControlRuntime struct {
@@ -139,8 +140,10 @@ func (e *Engine) executeBackgroundControl(ctx context.Context, definition *workf
 
 	baseline := cloneState(state)
 	var subscribe func([]PluginEventMatch, int) (*PluginEventSubscription, error)
-	if options.runtime != nil {
-		subscribe = options.runtime.pluginEvents.subscribe
+	if options.runtime != nil && options.runtime.pluginEvents != nil {
+		subscribe = func(matches []PluginEventMatch, capacity int) (*PluginEventSubscription, error) {
+			return options.runtime.pluginEvents.subscribe(options.runID, matches, capacity)
+		}
 	}
 	program, err := control.Launch(ctx, BackgroundControlRequest{
 		Step: workflowStep, RunDir: options.RunDir, Env: maps.Clone(state.Env),
@@ -164,8 +167,11 @@ func (e *Engine) executeBackgroundControl(ctx context.Context, definition *workf
 	jobOptions.stepRunID = ""
 	jobOptions.Interactive = false
 	jobOptions.Stdin = nil
-	service := step.ServiceOptions{KeepAlive: true, FailFast: !program.DeferErrors}
-	if err := options.runtime.background.StartService(workflowStep.ID, kind, service, func(jobCtx context.Context) error {
+	start := options.runtime.background.start
+	if program.ObservesEvents {
+		start = options.runtime.background.startObserver
+	}
+	if err := start(workflowStep.ID, kind, func(jobCtx context.Context) error {
 		return e.runBackgroundProgram(jobCtx, definition, workflowStep, jobOptions, baseline, control, program)
 	}); err != nil {
 		if program.Close != nil {

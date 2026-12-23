@@ -75,7 +75,7 @@ func launchPluginEvents(request engine.BackgroundControlRequest, raw map[string]
 		Run: func(ctx context.Context, runtime engine.BackgroundControlRuntime) (engine.BackgroundControlSummary, error) {
 			return runPluginEvents(ctx, runtime, queue)
 		},
-		Close: queue.Close, DeferErrors: true,
+		Close: queue.Close, ObservesEvents: true,
 	}, nil
 }
 
@@ -83,22 +83,26 @@ func runPluginEvents(ctx context.Context, runtime engine.BackgroundControlRuntim
 	var summary engine.BackgroundControlSummary
 	var firstFailure error
 	var failures int
+	// Every exit reports the failed reactions, including cancellation and an explicit return.
+	finish := func(err error) (engine.BackgroundControlSummary, error) {
+		if firstFailure != nil {
+			err = errors.Join(fmt.Errorf("%d plugin event reactions failed: %w", failures, firstFailure), err)
+		}
+		return summary, err
+	}
 	for {
 		event, err := queue.Next(ctx)
 		if errors.Is(err, io.EOF) {
-			if firstFailure != nil {
-				return summary, fmt.Errorf("%d plugin event reactions failed: %w", failures, firstFailure)
-			}
-			return summary, nil
+			return finish(nil)
 		}
 		if err != nil {
-			return summary, err
+			return finish(err)
 		}
 		var payload any
 		decoder := json.NewDecoder(bytes.NewReader(event.Payload))
 		decoder.UseNumber()
 		if err := decoder.Decode(&payload); err != nil {
-			return summary, fmt.Errorf("decoding plugin event payload: %w", err)
+			return finish(fmt.Errorf("decoding plugin event payload: %w", err))
 		}
 		summary.Iterations++
 		started := time.Now()

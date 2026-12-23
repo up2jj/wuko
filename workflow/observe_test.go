@@ -42,7 +42,7 @@ steps:
 
 func TestPluginEventObserveScheduling(t *testing.T) {
 	t.Parallel()
-	for _, setting := range []string{"", "debounce: 0s\n", "on_change: queue\n"} {
+	for _, setting := range []string{"", "debounce: 0s\n", "on_change: queue\n", "on_error: continue\n"} {
 		t.Run(strings.TrimSpace(setting), func(t *testing.T) {
 			t.Parallel()
 			var group ObserveGroup
@@ -50,7 +50,7 @@ func TestPluginEventObserveScheduling(t *testing.T) {
 steps: [{id: print, type: print, with: {message: ok}}]
 `), &group)
 			if setting != "" {
-				if err == nil || !strings.Contains(err.Error(), "does not support debounce or on_change") {
+				if err == nil || !strings.Contains(err.Error(), "does not support debounce, on_change, or on_error") {
 					t.Fatalf("plugin_event scheduling error = %v", err)
 				}
 				return

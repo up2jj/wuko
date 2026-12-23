@@ -26,7 +26,7 @@ func TestPluginEventsFromTwoPluginsDrainBeforeFinally(t *testing.T) {
 	defer cancel()
 	firstStarted := make(chan struct{})
 	draining := make(chan struct{})
-	primaryFinished := make(chan struct{})
+	primaryHandled := make(chan struct{})
 	firstFailure := errors.New("first reaction failed")
 	const largeID int64 = 9007199254740993
 
@@ -89,7 +89,7 @@ func TestPluginEventsFromTwoPluginsDrainBeforeFinally(t *testing.T) {
 		"handle_secondary": func(raw map[string]any) (step.Runner, error) {
 			return steptest.RunnerFunc(func(ctx context.Context, _ step.Request) (step.Result, error) {
 				select {
-				case <-primaryFinished:
+				case <-primaryHandled:
 				case <-ctx.Done():
 					return step.Result{}, ctx.Err()
 				}
@@ -166,8 +166,8 @@ finally:
 			switch {
 			case event.Kind == engine.BackgroundJoining:
 				close(draining)
-			case event.Kind == engine.BackgroundFinished && event.StepID == "primary":
-				close(primaryFinished)
+			case event.Kind == engine.IterationFinished && event.StepID == "primary" && event.Iteration == 2:
+				close(primaryHandled)
 			}
 		},
 	})
