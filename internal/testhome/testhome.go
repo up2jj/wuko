@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,10 @@ func Run(m *testing.M) {
 // Setup points HOME and the XDG base directories at a new temporary root and returns it. Go's
 // own caches and settings keep their current locations: they derive from HOME by default, and a
 // test that compiles a module should neither rebuild the standard library nor download modules.
+//
+// Setup also clears every inherited GIT_ variable. Git exports GIT_DIR to a hook that runs in a
+// linked worktree, and tests started from that hook would otherwise change the developer's
+// repository instead of their own temporary ones.
 func Setup() (string, error) {
 	keep, err := goLocations()
 	if err != nil {
@@ -70,6 +75,13 @@ func Setup() (string, error) {
 	}
 	for key, value := range keep {
 		env[key] = value
+	}
+	for _, entry := range os.Environ() {
+		if key, _, _ := strings.Cut(entry, "="); strings.HasPrefix(key, "GIT_") {
+			if err := os.Unsetenv(key); err != nil {
+				return root, err
+			}
+		}
 	}
 	for key, value := range env {
 		if err := os.Setenv(key, value); err != nil {
