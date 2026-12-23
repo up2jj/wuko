@@ -1827,8 +1827,8 @@ action directory.
 
 ## `tls`
 
-Issue a temporary server certificate for a local process or plugin. Each execution creates its
-own CA and server key. Pass the server certificate and key to the service, and pass the CA
+Issue a server certificate for a local process or plugin. By default each execution creates its
+own temporary CA and server key. Pass the server certificate and key to the service, and pass the CA
 certificate to clients that should trust that service.
 
 ```yaml
@@ -1852,11 +1852,40 @@ Use bare names or addresses and leave out URL schemes, ports, brackets, and wild
 | `key_file` | Server private key, readable only by the owner. |
 | `ca_file` | CA certificate used by clients to verify the server. |
 
-Both certificates are valid for 24 hours after issuance. The CA private key is used in memory.
-The files live in a private temporary directory on the host. Wuko removes that directory after
+Both certificates are valid for 24 hours after issuance. Set `validity` to a duration of at least
+`1m`, such as `720h`, to change that. The CA private key is only used in memory and is never written.
+By default the files live in a private temporary directory on the host. Wuko removes that directory after
 managed services stop and `finally` finishes, including when a step fails or the run is canceled.
 If the Wuko process is forcibly terminated, files may remain. Each new execution creates and
 manages its own directory.
+
+### Keep a certificate between runs
+
+Set `directory` to keep the files, so that clients on other devices need to trust the CA only once.
+Relative paths resolve from the run directory. Wuko creates the directory if needed and leaves the
+files in place after the run.
+
+```yaml
+- id: endpoint_tls
+  type: tls
+  with:
+    hosts: [192.168.1.20]
+    validity: 19776h # 824 days
+    directory: '{{ .env.HOME }}/.config/my-service/tls'
+```
+
+Later executions reuse the certificate. Wuko issues a new CA and certificate, which clients must
+trust again, when:
+
+- `hosts` or `validity` changes;
+- the server certificate or key is missing, damaged, or not signed by the stored CA;
+- less than a day, or a tenth of a shorter `validity`, remains before expiry.
+
+A certificate is not renewed while a workflow is running. Use a separate directory for each set of
+hosts and keep it out of version control, because it holds the server's private key. The step fails
+instead of replacing certificate files that it did not issue. Apple platforms reject server
+certificates valid for more than 825 days. Certificates start one minute in the past to allow for
+clock differences, so stay below that limit.
 
 ### Test a local HTTPS service
 

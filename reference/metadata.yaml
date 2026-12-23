@@ -511,9 +511,12 @@ tls:
   required: []
   rules:
     - "hosts replaces the defaults with a nonempty list of DNS names or IP addresses."
-    - "Each execution writes separate server credentials and a CA certificate to a private directory on the host. Wuko removes the directory after workflow cleanup."
+    - "validity is a Go duration of at least 1m, such as 720h."
+    - "Without directory, each execution writes separate server credentials and a CA certificate to a private directory on the host. Wuko removes the directory after workflow cleanup."
+    - "With directory, the credentials stay on the host and later executions reuse them until they near expiry or hosts or validity change. Use a separate directory for each set of hosts."
   defaults:
     hosts: ["localhost", "127.0.0.1", "::1"]
+    validity: "24h"
   choices: {}
 transform:
   required:

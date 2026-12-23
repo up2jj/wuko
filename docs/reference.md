@@ -127,7 +127,7 @@ Probe the environment, call APIs, and run containers.
 | `tcp_probe` | Inspect TCP listeners without platform-specific commands | [System steps](steps-system.md#tcp_probe) |
 | `multiplexer` | Label and annotate the current tmux, cmux, or Herdr context | [System steps](steps-system.md#multiplexer) |
 | `http` | Make structured HTTP API calls | [System steps](steps-system.md#http) |
-| `tls` | Create a temporary CA and server certificate for local HTTPS | [System steps](steps-system.md#tls) |
+| `tls` | Create a temporary or stored CA and server certificate for local HTTPS | [System steps](steps-system.md#tls) |
 | `docker` | Run containers and manage Docker files and resources | [System steps](steps-system.md#docker) |
 
 ### Processes and automation

@@ -13,7 +13,13 @@ import (
 	"time"
 )
 
-const certificateLifetime = 24 * time.Hour
+const (
+	defaultValidity = 24 * time.Hour
+	minimumValidity = time.Minute
+	// clockSkew backdates certificates for clients whose clock runs slightly behind.
+	clockSkew    = time.Minute
+	caCommonName = "Wuko workflow TLS CA"
+)
 
 type certificateNames struct {
 	dns []string
@@ -72,15 +78,15 @@ type certificateMaterial struct {
 	caPEM   []byte
 }
 
-func issueCertificate(names certificateNames, now time.Time) (certificateMaterial, error) {
+func issueCertificate(names certificateNames, validity time.Duration, now time.Time) (certificateMaterial, error) {
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return certificateMaterial{}, fmt.Errorf("generating TLS CA key: %w", err)
 	}
 	caTemplate := &x509.Certificate{
-		Subject:               pkix.Name{CommonName: "Wuko workflow TLS CA"},
-		NotBefore:             now.Add(-time.Minute),
-		NotAfter:              now.Add(certificateLifetime),
+		Subject:               pkix.Name{CommonName: caCommonName},
+		NotBefore:             now.Add(-clockSkew),
+		NotAfter:              now.Add(validity),
 		KeyUsage:              x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
