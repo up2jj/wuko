@@ -114,6 +114,7 @@ Portable file operations, discovery, watches, and caches.
 | `glob` | Discover regular files with portable patterns | [System steps](steps-system.md#glob) |
 | `watch` | Wait for native filesystem events | [System steps](steps-system.md#watch) |
 | `log_wait` | Follow a growing log until a regex matches | [System steps](steps-system.md#log_wait) |
+| `syslog` | Send a message to the local system log | [System steps](steps-system.md#syslog) |
 | `temp` | Create automatically cleaned files, directories, or FIFOs | [System steps](steps-system.md#temp) |
 | `cache` | Restore and save directory caches | [System steps](steps-system.md#cache) |
 

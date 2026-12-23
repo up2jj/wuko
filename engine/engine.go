@@ -983,8 +983,10 @@ func templateData(definition *workflow.Definition, runDir string, interactive bo
 // request would allocate half a kilobyte per step for a capability almost no step uses.
 func (e *Engine) makeRequest(ctx context.Context, definition *workflow.Definition, stepID string, options Options, state *State, attempt, maxAttempts int, operationID string, workflowAware, inlineWorkflowAware bool) step.Request {
 	var resolveSecret func(string) (string, error)
+	var redact func(string) string
 	if session := definition.SecretSession(); session != nil {
 		resolveSecret = session.Resolve
+		redact = session.Redact
 	}
 	var workflows step.WorkflowRunner
 	if workflowAware {
@@ -1020,7 +1022,7 @@ func (e *Engine) makeRequest(ctx context.Context, definition *workflow.Definitio
 		Services:           reportingServiceLauncher{launcher: options.services, options: options, workflowName: definition.Name},
 		PublishPluginEvent: publishPluginEvent,
 		Workflows:          workflows, InlineWorkflows: inlineWorkflows,
-		Secret: resolveSecret, Helpers: definition.Helpers(), HelperContext: ctx,
+		Secret: resolveSecret, Redact: redact, Helpers: definition.Helpers(), HelperContext: ctx,
 		ReplaceProcess: processReplacementHook(stepID, options, operationID),
 	}
 }

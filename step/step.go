@@ -53,7 +53,9 @@ type DataTemplateRenderer interface {
 
 type Request struct {
 	// UI delivers explicit messages in the reporting stream's order.
-	UI           func(useroutput.Message)
+	UI func(useroutput.Message)
+	// Redact masks known workflow secrets before writing to an external log.
+	Redact       func(string) string
 	StepID       string
 	WorkflowName string
 	// WorkflowSource is the stable logical source of the workflow or action definition.

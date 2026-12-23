@@ -1,0 +1,18 @@
+- id: basic
+  title: Log a workflow message
+  description: Send a notice to the local system log.
+  workflow: |
+    version: 1
+    name: syslog-basic
+    steps:
+      - id: log
+        type: syslog
+        with:
+          message: "Started {{ .workflow.name }}"
+          level: notice
+  files: {}
+  prerequisites:
+    - A writable Unix datagram syslog socket on the Wuko host
+  expected: Sends Started syslog-basic with tag wuko and priority user.notice.
+  check: ""
+  run: false

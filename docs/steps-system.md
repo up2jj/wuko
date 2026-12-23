@@ -32,6 +32,7 @@ operations. Relative runtime paths normally resolve from the directory where Wuk
 - [`glob`](#glob)
 - [`watch`](#watch)
 - [`log_wait`](#log_wait)
+- [`syslog`](#syslog)
 - [`temp`](#temp)
 - [`cache`](#cache)
 - [`http`](#http)
@@ -1516,6 +1517,37 @@ empty captures object. Wrap it in an `attempt` with a `timeout` because the step
 indefinitely until a match,
 timeout, or cancellation. `log_wait` observes the host filesystem and is rejected inside executor
 blocks.
+
+## `syslog`
+
+Send one message to the system log on the Wuko host. For automatic progress logging, select
+the [syslog reporter](execution.md#syslog-reporter). The [example](../examples/syslog.yaml)
+uses both. Each has its own tag and facility.
+
+```yaml
+- id: log_backup
+  type: syslog
+  with:
+    message: "Backup completed for {{ .workflow.name }}"
+    tag: wuko-backup
+    facility: local0
+    level: notice
+```
+
+- `message` is a required nonblank string. Wuko masks known secret-provider values and
+  replaces line breaks and control characters with spaces. Keep sensitive data out of messages.
+  Wuko shortens messages so the whole record fits in 2,000 bytes, and marks the cut with `...`.
+- `tag` defaults to `wuko`. Use 1–48 ASCII letters, digits, dots, underscores or hyphens.
+- `facility` defaults to `user`. Other choices are `kern`, `mail`, `daemon`, `auth`, `syslog`,
+  `lpr`, `news`, `uucp`, `cron`, `authpriv`, `ftp` and `local0` through `local7`.
+- `level` defaults to `info`. Other choices are `emerg`, `alert`, `crit`, `err` (or `error`),
+  `warning` (or `warn`), `notice` and `debug`.
+
+The step has no outputs. A delivery error fails the step. The priority alone never fails it.
+Wuko sends a Unix datagram directly, trying `/dev/log`, `/var/run/syslog` and `/var/run/log`
+in order. Set `WUKO_SYSLOG_SOCKET` in the environment that starts Wuko to use a specific
+socket for both the step and reporter. Writes have a one-second deadline. A successful send
+means the local socket accepted the message. Host configuration determines storage and forwarding.
 
 ## `temp`
 

@@ -73,6 +73,7 @@ import (
 	setstep "github.com/up2jj/wuko/steps/set"
 	"github.com/up2jj/wuko/steps/shell"
 	sshstep "github.com/up2jj/wuko/steps/ssh"
+	syslogstep "github.com/up2jj/wuko/steps/syslog"
 	tablestep "github.com/up2jj/wuko/steps/table"
 	tcpprobestep "github.com/up2jj/wuko/steps/tcp_probe"
 	tempstep "github.com/up2jj/wuko/steps/temp"
@@ -306,7 +307,7 @@ func registerBuiltinSteps(registry *step.Registry) error {
 		formstep.Register, inputstep.Register, passwordstep.Register, choice.Register, datestep.Register, pathstep.Register, review.Register, tablestep.Register, dashboardstep.Register,
 		confirm.Register, assertstep.Register, checkstep.Register, printstep.Register, setstep.Register, transformstep.Register, templatestep.Register, importvarsstep.Register, decodestep.Register, jsonpathstep.Register, editstep.Register, markdowneditstep.Register, textstep.Register, extractstep.Register, semverstep.Register, httpstep.Register, tcpprobestep.Register, filestep.Register, scaffoldstep.Register, tempstep.Register, globstep.Register, watchstep.Register, cachestep.Register, changedstep.Register, requiretoolstep.Register,
 		dockerstep.Register, gitstep.Register, githubprstep.Register, githubactionsstep.Register, githubreleasestep.Register, keyvaluestep.Register, luastep.Register, logwaitstep.Register, multiplexerstep.Register, timestep.Register, shell.Register, processstep.Register, devenvstep.RegisterTask,
-		runworkflowstep.Register, tlsstep.Register,
+		runworkflowstep.Register, syslogstep.Register, tlsstep.Register,
 	} {
 		if err := register(registry); err != nil {
 			return err

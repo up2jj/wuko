@@ -92,6 +92,7 @@ var builtinBindingRules = map[string]stepBindingRules{
 		owned:  under("argv", "sdk_args", "files", "interactions", "env"),
 		static: exactly("replace", "sdk"),
 	},
+	"syslog":      {},
 	"tcp_probe":   {},
 	"temp":        {},
 	"template":    {owned: under("source", "data")},

@@ -193,7 +193,7 @@ func describeFlags(flags *pflag.FlagSet) []flagHelp {
 			if flag.Value.Type() == "string" {
 				f.Choices = []string{"plain", "github"}
 			} else {
-				f.Choices = []string{"plain", "github", "multiplexer"}
+				f.Choices = runReporterNames()
 			}
 		}
 		result = append(result, f)

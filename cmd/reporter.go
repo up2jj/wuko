@@ -49,6 +49,9 @@ var runReporterCatalog = []runReporterDefinition{
 	{name: "multiplexer", new: func(command *cobra.Command, deps dependencies, _ string) (reporterpkg.Reporter, error) {
 		return newMultiplexerProgressReporter(command.ErrOrStderr(), deps.getenv), nil
 	}},
+	{name: "syslog", new: func(*cobra.Command, dependencies, string) (reporterpkg.Reporter, error) {
+		return &reporterpkg.Syslog{}, nil
+	}},
 }
 
 // runReporters adapts command completion into the safe public reporter outcome. It records the
