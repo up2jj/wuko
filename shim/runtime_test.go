@@ -29,7 +29,7 @@ func testWorkflowShimInvocation(t *testing.T, inline bool) {
 	workflow := filepath.Join(root, "workflow with 'quotes' $dollars `backticks`\nand newline.yaml")
 	bin := filepath.Join(root, "bin")
 	testfs.MkdirAll(t, bin, 0o755)
-	testfs.WriteFile(t, filepath.Join(bin, "wuko"), []byte("#!/bin/sh\nprintf '%s\\000' \"$PWD\" \"$@\"\ncat\nprintf 'runtime stderr' >&2\nexit 23\n"), 0o755)
+	writeRuntime(t, bin)
 	spec := Spec{
 		File: workflow, Target: "production",
 		Args: []string{"--var", "value=it's $literal `text`", "--no-config"},
@@ -54,7 +54,7 @@ func testWorkflowShimInvocation(t *testing.T, inline bool) {
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	var exit *exec.ExitError
-	if err := command.Run(); !errors.As(err, &exit) || exit.ExitCode() != 23 {
+	if err := runInstalled(t, command); !errors.As(err, &exit) || exit.ExitCode() != 23 {
 		t.Fatalf("Run = %v, want exit 23", err)
 	}
 	file := workflow
@@ -113,7 +113,7 @@ func TestShimReportsMissingRuntime(t *testing.T) {
 					var stdout, stderr bytes.Buffer
 					command.Stdout, command.Stderr = &stdout, &stderr
 					var exit *exec.ExitError
-					if err := command.Run(); !errors.As(err, &exit) || exit.ExitCode() != 127 {
+					if err := runInstalled(t, command); !errors.As(err, &exit) || exit.ExitCode() != 127 {
 						t.Fatalf("Run = %v, want exit 127", err)
 					}
 					want := message

@@ -27,7 +27,7 @@ func TestProjectShimForwardsInvocation(t *testing.T) {
 	}
 	bin := filepath.Join(root, "bin")
 	testfs.MkdirAll(t, bin, 0o755)
-	testfs.WriteFile(t, filepath.Join(bin, "wuko"), []byte("#!/bin/sh\nprintf '%s\\000' \"$PWD\" \"$@\"\ncat\nprintf 'runtime stderr' >&2\nexit 23\n"), 0o755)
+	writeRuntime(t, bin)
 	installed, err := Install(bin, "mytools", Spec{Project: project}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestProjectShimForwardsInvocation(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
 			var exit *exec.ExitError
-			if err := command.Run(); !errors.As(err, &exit) || exit.ExitCode() != 23 {
+			if err := runInstalled(t, command); !errors.As(err, &exit) || exit.ExitCode() != 23 {
 				t.Fatalf("Run = %v, want exit 23", err)
 			}
 			want := strings.Join(append([]string{project}, args...), "\x00") + "\x00stdin payload"
@@ -75,9 +75,10 @@ func TestProjectShimReportsMissingProjectAndRuntime(t *testing.T) {
 			}
 			command := exec.CommandContext(t.Context(), installed.Path, "list")
 			command.Env = []string{"PATH="}
-			out, err := command.CombinedOutput()
-			if err == nil || !strings.Contains(string(out), want) {
-				t.Fatalf("output = %q, error = %v, want %q", out, err, want)
+			var output bytes.Buffer
+			command.Stdout, command.Stderr = &output, &output
+			if err := runInstalled(t, command); err == nil || !strings.Contains(output.String(), want) {
+				t.Fatalf("output = %q, error = %v, want %q", output.String(), err, want)
 			}
 		})
 	}
