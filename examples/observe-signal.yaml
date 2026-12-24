@@ -1,0 +1,22 @@
+version: 1
+name: observe-signal
+description: Wait for Unix signals and print each batch of notifications.
+steps:
+  - id: notifications
+    observe:
+      source:
+        type: signal
+        with:
+          signals: [SIGHUP, SIGUSR1, SIGUSR2]
+      debounce: 100ms
+      on_change: queue
+      steps:
+        - id: report
+          type: print
+          with:
+            message: 'Batch {{ .observe.iteration }} received {{ join ", " .observe.signal.names }}'
+
+  - id: ready
+    type: print
+    with:
+      message: 'In another terminal run kill -HUP {{ .steps.notifications.source.pid }} or kill -USR1 {{ .steps.notifications.source.pid }}. Press Ctrl-C here to stop.'

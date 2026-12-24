@@ -176,12 +176,20 @@ func Execute() error {
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	return executeWithSignals(signals, shutdownGracePeriod, replaceAfter(func(ctx context.Context) error {
+	// Canceling closes signal observers, which would restore SIGHUP's default action and let a
+	// late reload request kill the process before cleanup finishes. Nothing reads this channel:
+	// subscribing is enough to keep the signal from terminating Wuko.
+	hangups := make(chan os.Signal, 1)
+	defer signal.Stop(hangups)
+	ignoreHangup := func() { signal.Notify(hangups, syscall.SIGHUP) }
+	return executeWithSignals(signals, shutdownGracePeriod, ignoreHangup, replaceAfter(func(ctx context.Context) error {
 		return NewRootCmd().ExecuteContext(ctx)
 	}, process.Replace))
 }
 
-func executeWithSignals(signals <-chan os.Signal, gracePeriod time.Duration, execute func(context.Context) error) error {
+// executeWithSignals runs execute until it returns or a signal starts graceful shutdown.
+// beforeCancel runs after that first signal, before the context is canceled.
+func executeWithSignals(signals <-chan os.Signal, gracePeriod time.Duration, beforeCancel func(), execute func(context.Context) error) error {
 	holds := &shutdownHolds{}
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), shutdownHoldsKey{}, holds))
 	defer cancel()
@@ -192,6 +200,7 @@ func executeWithSignals(signals <-chan os.Signal, gracePeriod time.Duration, exe
 	case err := <-done:
 		return err
 	case <-signals:
+		beforeCancel()
 		cancel()
 	}
 

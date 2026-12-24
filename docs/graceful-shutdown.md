@@ -22,7 +22,7 @@ The first `SIGINT` or `SIGTERM` starts graceful shutdown:
 3. Concurrent groups stop admitting queued children.
 4. Foreach and matrix controls stop admitting queued iterations.
 5. Every active child and iteration receives the canceled context.
-6. Wuko waits for active work and cleanup to return.
+6. Wuko waits for active work and cleanup to return, ignoring `SIGHUP` in the meantime.
 
 Supervised background controls, including `observe`, receive the same first cancellation and are
 joined before deferred steps, workflow `finally`, or managed-resource cleanup starts. If foreground

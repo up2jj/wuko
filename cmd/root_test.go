@@ -32,9 +32,13 @@ func TestExecuteWithSignalsCancelsGracefully(t *testing.T) {
 		signals <- syscall.SIGINT
 	}()
 
-	err := executeWithSignals(signals, time.Minute, func(ctx context.Context) error {
+	prepared := false
+	err := executeWithSignals(signals, time.Minute, func() { prepared = true }, func(ctx context.Context) error {
 		close(started)
 		<-ctx.Done()
+		if !prepared {
+			t.Error("context was canceled before the shutdown hook ran")
+		}
 		return ctx.Err()
 	})
 	if !errors.Is(err, context.Canceled) {
@@ -55,7 +59,7 @@ func TestExecuteWithSignalsForcesSecondSignal(t *testing.T) {
 		signals <- syscall.SIGINT
 	}()
 
-	err := executeWithSignals(signals, time.Minute, func(ctx context.Context) error {
+	err := executeWithSignals(signals, time.Minute, func() {}, func(ctx context.Context) error {
 		defer close(finished)
 		close(started)
 		<-ctx.Done()
@@ -80,7 +84,7 @@ func TestExecuteWithSignalsForcesExpiredGracePeriod(t *testing.T) {
 			signals <- syscall.SIGTERM
 		}()
 
-		err := executeWithSignals(signals, time.Second, func(ctx context.Context) error {
+		err := executeWithSignals(signals, time.Second, func() {}, func(ctx context.Context) error {
 			defer close(finished)
 			close(started)
 			<-ctx.Done()
@@ -120,7 +124,7 @@ func TestExecuteWithSignalsForcedShutdownWaitsForHolds(t *testing.T) {
 				}()
 
 				begin := time.Now()
-				err := executeWithSignals(signals, time.Minute, func(ctx context.Context) error {
+				err := executeWithSignals(signals, time.Minute, func() {}, func(ctx context.Context) error {
 					defer close(finished)
 					release := holdShutdown(ctx)
 					defer release()

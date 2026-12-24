@@ -64,9 +64,13 @@ func (scheduler Scheduler) Run(ctx context.Context, runtime engine.BackgroundCon
 	// The first observation is read before the pump exists. Source does not promise that
 	// Initial and Next are safe to call at the same time, and starting the pump first would
 	// call them concurrently on every run.
-	initial := scheduler.Source.NewBatch()
-	if event := scheduler.Source.Initial(); event != nil {
-		initial.Add(event)
+	var initial Batch
+	event := scheduler.Source.Initial()
+	if _, wait := event.(WaitForEvent); !wait {
+		initial = scheduler.Source.NewBatch()
+		if event != nil {
+			initial.Add(event)
+		}
 	}
 
 	observations := make(chan observation, 1)
@@ -199,7 +203,9 @@ func (scheduler Scheduler) Run(ctx context.Context, runtime engine.BackgroundCon
 	// of leaving the body running until the supervisor gets around to cancelling the job.
 	defer stopBody()
 
-	startBody(true, initial)
+	if initial != nil {
+		startBody(true, initial)
+	}
 	for {
 		select {
 		case <-ctx.Done():

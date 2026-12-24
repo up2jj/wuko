@@ -56,7 +56,8 @@ func TestExamplesValidate(t *testing.T) {
 				if err != nil {
 					t.Fatalf("target %q: %v", target, err)
 				}
-				if err := engine.New(registry, engine.WithExecutors(executors)).Validate(t.Context(), definition, engine.Options{RunDir: runDir, ReplaceProcess: previewProcessReplacement}); err != nil {
+				runner := workflowEngine(dependencies{registry: registry, executors: executors})
+				if err := runner.Validate(t.Context(), definition, engine.Options{RunDir: runDir, ReplaceProcess: previewProcessReplacement}); err != nil {
 					t.Fatalf("target %q: %v", target, err)
 				}
 			}

@@ -10,11 +10,13 @@ Wuko has eight controls for scheduling, repeating, recovering, or monitoring ope
 - Use `loop` when a sequential block should repeat until a runtime expression becomes true.
 - Use `try`/`catch` when a failed sequential operation needs an explicit recovery path.
 - Use `cancel_on` when a sequential body should stop as soon as one named monitor finishes.
-- Use `observe` for a background loop driven by filesystem, HTTP, shell, or future event sources.
+- Use `observe` for a background loop driven by filesystem, HTTP, shell, Unix signal, or plugin events.
 
 ## Contents
 
 - [Observe](#observe)
+  - [Unix signals](#unix-signals)
+  - [Plugin events](#plugin-events)
 - [Try and catch](#try-and-catch)
 - [Cancel on](#cancel-on)
 - [Attempt](#attempt)
@@ -32,8 +34,8 @@ Wuko has eight controls for scheduling, repeating, recovering, or monitoring ope
 
 `observe` opens and validates its selected source, publishes a ready result, and continues the
 foreground workflow while its body runs in the background. After the foreground sequence succeeds,
-filesystem, HTTP, and shell observers keep the workflow running until interruption. Plugin event
-observers close their intake and finish processing queued events. Background jobs are always
+filesystem, HTTP, shell, and signal observers keep the workflow running until interruption.
+Plugin event observers close their intake and finish processing queued events. Background jobs are always
 joined before workflow `finally` and managed-resource cleanup begin.
 
 ```yaml
@@ -183,7 +185,7 @@ their first request during readiness, so a first request that fails is a launch 
         with: {command: ./reconcile}
 ```
 
-For filesystem, HTTP, and shell sources, body failures are reported and observation continues,
+For filesystem, HTTP, shell, and signal sources, body failures are reported and observation continues,
 whatever `on_error` says. A workflow `return` deliberately cancels and joins observers
 without turning that shutdown into a failure. The immutable launch result at `steps.<id>` contains
 `status: observing`, source type and readiness metadata, `debounce`, `on_change`, and `on_error`;
@@ -193,6 +195,60 @@ Version 1 permits the control only in the main sequential workflow flow, includi
 `env` and `working_directory` scopes. It is rejected in actions, lifecycle hooks, cleanup,
 executors, worktree blocks, concurrent or fan-out bodies, and nested observers. Use workflow `finally` for shutdown
 work; it runs after the observer body and its child processes have stopped.
+
+### Unix signals
+
+Use `signal` to trigger work on demand while a workflow runs. The observer subscribes before the
+next foreground step starts and waits for a signal before running its body. The first delivery
+has `.observe.iteration` set to 1. Every delivery has `.observe.initial` set to `false`.
+
+```yaml
+steps:
+  - id: reload
+    observe:
+      source:
+        type: signal
+        with: {signals: [SIGHUP]}
+      debounce: 0s
+      on_change: queue
+      steps:
+        - id: refresh
+          type: shell
+          with: {command: ./reload-config}
+  - id: ready
+    type: print
+    with:
+      message: 'To reload, run kill -HUP {{ .steps.reload.source.pid }}'
+```
+
+Send the signal to the Wuko PID printed by the workflow. The subscription applies to that
+process, so every observer listening for the same signal can react. Wuko removes each
+subscription when its observer stops. The launch result also lists the configured names in
+`.steps.reload.source.signals`.
+
+Supply a non-empty `signals` list of unique names. Wuko accepts `SIGHUP`, `SIGUSR1`, `SIGUSR2`,
+and `SIGWINCH`, ignoring case and an optional `SIG` prefix. For example, `usr1` becomes
+`SIGUSR1`. Wuko reserves `SIGINT` and `SIGTERM` for [graceful shutdown](graceful-shutdown.md).
+
+The body receives the latest notification's canonical `.observe.signal.name` and platform-specific
+integer `.observe.signal.number`. When debounce or `on_change: queue` combines notifications,
+`.observe.signal.names` lists each distinct name once in first-received order. For example, use
+`if: '"SIGHUP" in observe.signal.names'` to handle a reload even if another signal arrived last.
+Set `on_change: queue` when an observer listens for several signals. Under the default `restart`,
+a new signal cancels the running body and the replacement sees only the signals received since
+that body started. `skip` drops signals received while the body is active.
+
+Unix and Go can coalesce or drop signals during bursts. Use signals for notifications where
+repeating the same request has the same effect, and avoid relying on an exact delivery count.
+
+Wuko ignores `SIGHUP` during graceful shutdown so a late reload request cannot interrupt cleanup.
+When an observer stops for another reason, such as a workflow `return` or a failed step, `SIGHUP`
+regains its default action and terminates Wuko, even during `finally`. Prefer `SIGUSR1` or
+`SIGUSR2` if a sender may signal at that point.
+
+Try [the runnable example](../examples/observe-signal.yaml) with
+`wuko run --file examples/observe-signal.yaml --once --reporter plain`. Run the printed commands
+in a second terminal and press Ctrl-C in the first terminal to stop.
 
 ### Plugin events
 

@@ -24,9 +24,12 @@ type Batch interface {
 	Binding() map[string]any
 }
 
-// Source is an already-ready producer. Initial is delivered to the first body run. It is read
-// once, before the first Next, so an implementation need not make the two safe to call
-// concurrently.
+// WaitForEvent is returned by Initial when only actual events should start a body.
+// A nil initial observation still starts a body with an empty batch.
+type WaitForEvent struct{}
+
+// Source is an already-ready producer. Initial supplies the first observation or WaitForEvent.
+// It is read once before the first Next, so the two need not be safe to call concurrently.
 type Source interface {
 	Initial() any
 	Next(context.Context) (any, error)
@@ -71,7 +74,7 @@ func NewRegistry(builders ...Builder) *Registry {
 // NewDefaultRegistry returns the built-in source set. The observe control depends on this
 // registry; the engine does not import this package or any concrete source implementation.
 func NewDefaultRegistry() *Registry {
-	return NewRegistry(FilesystemBuilder{}, HTTPBuilder{}, ShellBuilder{})
+	return NewRegistry(FilesystemBuilder{}, HTTPBuilder{}, ShellBuilder{}, SignalBuilder{})
 }
 
 // Register adds a source type. Duplicate types are rejected.
