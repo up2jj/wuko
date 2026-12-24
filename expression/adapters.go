@@ -2,6 +2,7 @@ package expression
 
 import (
 	"fmt"
+	"mime"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -97,6 +98,23 @@ func TemplateFuncsWithSecret(resolver SecretResolver) template.FuncMap {
 		"parseNaturalTime":        templateParseNaturalTime,
 		"addTime":                 templateAddTime,
 		"formatTime":              templateFormatTime,
+		"parseDuration":           func(value string) (any, error) { return templateSeconds(ParseDuration(value)) },
+		"formatDuration":          func(unit string, value any) (string, error) { return FormatDuration(value, unit) },
+		"durationBetween":         func(start, end string) (any, error) { return templateSeconds(DurationBetween(start, end)) },
+		"convertTimezone":         func(zone, value string) (string, error) { return ConvertTimezone(value, zone) },
+		"parseBytes":              ParseBytes,
+		"formatBytes":             FormatBytes,
+		"isIP":                    IsIP,
+		"isIPv6":                  IsIPv6,
+		"isPrivateIP":             IsPrivateIP,
+		"isLoopbackIP":            IsLoopbackIP,
+		"cidrContains":            CIDRContains,
+		"joinHostPort":            func(port any, host string) (string, error) { return JoinHostPort(host, port) },
+		"splitHostPort":           SplitHostPort,
+		"parseEmail":              ParseEmail,
+		"mimeTypeByExtension":     mime.TypeByExtension,
+		"base32Encode":            Base32Encode,
+		"base32Decode":            Base32Decode,
 		"pathBase":                filepath.Base,
 		"pathDir":                 filepath.Dir,
 		"pathExt":                 filepath.Ext,
@@ -316,15 +334,46 @@ func exprOptions() []expr.Option {
 		expr.Function("parseNaturalTime", exprParseNaturalTime, new(func(...any) string)),
 		expr.Function("addTime", exprAddTime, new(func(...any) string)),
 		expr.Function("formatTime", exprFormatTime, new(func(...any) string)),
+		expr.Function("parseDuration", exprText("parseDuration", ParseDuration), new(func(string) float64)),
+		expr.Function("formatDuration", func(values ...any) (any, error) {
+			unit, err := utilityString("formatDuration unit", values[1])
+			if err != nil {
+				return nil, err
+			}
+			return FormatDuration(values[0], unit)
+		}, new(func(any, string) string)),
+		exprStringPair("durationBetween", DurationBetween),
+		exprStringPair("convertTimezone", ConvertTimezone),
+		expr.Function("parseBytes", exprText("parseBytes", ParseBytes), new(func(string) int64)),
+		expr.Function("formatBytes", func(values ...any) (any, error) {
+			return FormatBytes(values[0])
+		}, new(func(any) string)),
+		exprStringFunction("isIP", IsIP),
+		exprStringFunction("isIPv6", IsIPv6),
+		exprStringFunction("isPrivateIP", IsPrivateIP),
+		exprStringFunction("isLoopbackIP", IsLoopbackIP),
+		exprStringPair("cidrContains", CIDRContains),
+		expr.Function("joinHostPort", func(values ...any) (any, error) {
+			host, err := utilityString("joinHostPort host", values[0])
+			if err != nil {
+				return nil, err
+			}
+			return JoinHostPort(host, values[1])
+		}, new(func(string, any) string)),
+		expr.Function("splitHostPort", exprText("splitHostPort", SplitHostPort), new(func(string) map[string]any)),
+		expr.Function("parseEmail", exprText("parseEmail", ParseEmail), new(func(string) map[string]any)),
+		exprStringFunction("mimeTypeByExtension", mime.TypeByExtension),
+		expr.Function("base32Encode", exprText("base32Encode", Base32Encode), new(func(string) string)),
+		expr.Function("base32Decode", exprText("base32Decode", Base32Decode), new(func(string) string)),
 		exprStringFunction("pathBase", filepath.Base),
 		exprStringFunction("pathDir", filepath.Dir),
 		exprStringFunction("pathExt", filepath.Ext),
 		exprStringFunction("pathStem", PathStem),
 		exprStringFunction("pathClean", filepath.Clean),
 		expr.Function("pathJoin", exprPathJoin, new(func(...string) string)),
-		expr.Function("pathRel", exprPathRel, new(func(string, string) string)),
-		expr.Function("pathIsAbs", exprPathIsAbs, new(func(string) bool)),
-		expr.Function("pathMatch", exprPathMatch, new(func(string, string) bool)),
+		exprStringPair("pathRel", filepath.Rel),
+		exprStringFunction("pathIsAbs", filepath.IsAbs),
+		exprStringPair("pathMatch", filepath.Match),
 		expr.Function("parseURI", func(values ...any) (any, error) {
 			return ParseURI(values[0].(string))
 		}, new(func(string) map[string]any)),
@@ -386,14 +435,28 @@ func exprOptions() []expr.Option {
 	}
 }
 
-func exprStringFunction(name string, run func(string) string) expr.Option {
+func exprStringFunction[T any](name string, run func(string) T) expr.Option {
 	return expr.Function(name, func(values ...any) (any, error) {
 		value, err := utilityString(name+" value", values[0])
 		if err != nil {
 			return nil, err
 		}
 		return run(value), nil
-	}, new(func(string) string))
+	}, new(func(string) T))
+}
+
+func exprStringPair[T any](name string, run func(string, string) (T, error)) expr.Option {
+	return expr.Function(name, func(values ...any) (any, error) {
+		first, err := utilityString(name+" first argument", values[0])
+		if err != nil {
+			return nil, err
+		}
+		second, err := utilityString(name+" second argument", values[1])
+		if err != nil {
+			return nil, err
+		}
+		return run(first, second)
+	}, new(func(string, string) T))
 }
 
 func templateParseNaturalTime(values ...any) (string, error) {

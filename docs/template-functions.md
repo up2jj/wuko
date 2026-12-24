@@ -48,6 +48,7 @@ results and are available only when the workflow explicitly declares the pinned 
 - [Expr-only typed collection operations](#expr-only-typed-collection-operations)
 - [Parsing and serialization](#parsing-and-serialization)
 - [Path functions](#path-functions)
+- [Network and email functions](#network-and-email-functions)
 - [URI functions](#uri-functions)
 - [Conventional Commit functions](#conventional-commit-functions)
 - [Time functions](#time-functions)
@@ -492,6 +493,43 @@ of plain path strings, use `pathBase(#)` instead.
 This renders `build/cmd/main.go`. The equivalent Lua call is
 `h.path_join("build", h.path_rel("src", "src/cmd/main.go"))`.
 
+## Network and email functions
+
+These helpers parse strings locally. They never resolve a hostname or open a connection.
+
+| Function | Go template | Expr | Lua | Result |
+| --- | --- | --- | --- | --- |
+| `isIP` | `{{ ip \| isIP }}` | `isIP(ip)` | `h.is_ip(ip)` | Valid IPv4 or IPv6 address |
+| `isIPv6` | `{{ ip \| isIPv6 }}` | `isIPv6(ip)` | `h.is_ipv6(ip)` | IPv6 address, including IPv4-mapped IPv6 |
+| `isPrivateIP` | `{{ ip \| isPrivateIP }}` | `isPrivateIP(ip)` | `h.is_private_ip(ip)` | Private IPv4 or unique local IPv6 address |
+| `isLoopbackIP` | `{{ ip \| isLoopbackIP }}` | `isLoopbackIP(ip)` | `h.is_loopback_ip(ip)` | Loopback address |
+| `cidrContains` | `{{ ip \| cidrContains prefix }}` | `cidrContains(prefix, ip)` | `h.cidr_contains(prefix, ip)` | Address belongs to the CIDR prefix |
+| `joinHostPort` | `{{ host \| joinHostPort port }}` | `joinHostPort(host, port)` | `h.join_host_port(host, port)` | Endpoint with IPv6 brackets added as needed |
+| `splitHostPort` | `{{ endpoint \| splitHostPort }}` | `splitHostPort(endpoint)` | `h.split_host_port(endpoint)` | Object with a string `host` and integer `port` |
+| `parseEmail` | `{{ value \| parseEmail }}` | `parseEmail(value)` | `h.parse_email(value)` | One mailbox with `name` and `address` strings |
+
+The four `is` predicates return `false` for malformed addresses. `cidrContains` reports an error for
+a malformed prefix or address. Guard an uncertain input with `isIP` before testing membership.
+It ignores IPv6 zones and matches IPv4-mapped addresses such as `::ffff:10.0.0.1` against IPv4
+prefixes.
+
+```expr
+isIP(vars.ip) && cidrContains("10.0.0.0/8", vars.ip)
+```
+
+Pass a bare host to `joinHostPort`. The port accepts an integer or decimal string in the range
+0 through 65535. An empty host is valid for a listener such as `:8080`.
+`splitHostPort` requires a numeric port and brackets around IPv6 addresses.
+
+```lua
+local endpoint = h.join_host_port("::1", 8080)  -- [::1]:8080
+local port = h.split_host_port(endpoint).port  -- 8080
+local sender = h.parse_email("Jan Kowalski <jan@example.com>")
+```
+
+Here `sender.name` is `Jan Kowalski` and `sender.address` is `jan@example.com`. A bare address
+has an empty name. A list of addresses fails the call.
+
 ## URI functions
 
 `parseURI` and `buildURI` parse and construct absolute or relative URI references without making
@@ -739,6 +777,23 @@ such as `2006-01-02` for a calendar date.
 | `parseNaturalTime` | `{{ value \| parseNaturalTime options }}` | `parseNaturalTime(value, options)` | `h.parse_natural_time(value, options)` | Canonical RFC3339Nano string |
 | `addTime` | `{{ value \| addTime adjustments }}` | `addTime(value, adjustments)` | `h.add_time(value, adjustments)` | Adjusted RFC3339Nano string |
 | `formatTime` | `{{ value \| formatTime layout timezone }}` | `formatTime(value, layout, timezone)` | `h.format_time(value, layout, timezone)` | Formatted string |
+| `parseDuration` | `{{ text \| parseDuration }}` | `parseDuration(text)` | `h.parse_duration(text)` | Signed seconds, including fractions |
+| `formatDuration` | `{{ n \| formatDuration unit }}` | `formatDuration(n, unit)` | `h.format_duration(n, unit)` | Go duration string |
+| `durationBetween` | `{{ end \| durationBetween start }}` | `durationBetween(start, end)` | `h.duration_between(start, finish)` | Elapsed seconds from start to end |
+| `convertTimezone` | `{{ value \| convertTimezone zone }}` | `convertTimezone(value, zone)` | `h.convert_timezone(value, zone)` | Same instant as RFC3339Nano in the requested timezone |
+
+`parseDuration("1h30m")` returns 5400 and `parseDuration("-250ms")` returns -0.25.
+`formatDuration(5400, "s")` returns `1h30m0s`. The unit describes the input quantity.
+Use `ns`, `us` (also `µs` or `μs`), `ms`, `s`, `m`, or `h`. Go durations have nanosecond
+resolution and a range of about 292 years in either direction. Fractional quantities round to
+the nearest nanosecond.
+
+In Go templates, whole seconds render as plain integers. Very small or large fractional results
+can render in scientific notation; use `printf "%.9f"` when a consumer needs plain decimals.
+
+`durationBetween` subtracts two RFC3339 timestamps using their UTC offsets. Reversing the
+arguments negates the result. `convertTimezone` accepts the same timestamps and an IANA zone
+such as `Europe/Warsaw`. An empty zone preserves the original offset.
 
 The timezone argument to `parseTime` and `formatTime` is optional. Zone-less parsing defaults to
 UTC; an explicit IANA timezone supplies calendar and daylight-saving semantics. `addTime` accepts
@@ -815,6 +870,8 @@ the whole time of day and sets seconds and fractional seconds to zero, so `tonig
 
 | Function | Go template | Expr | Lua | Result |
 | --- | --- | --- | --- | --- |
+| `base32Encode` | `{{ value \| base32Encode }}` | `base32Encode(value)` | `h.base32_encode(value)` | Standard padded Base32 text |
+| `base32Decode` | `{{ value \| base32Decode }}` | `base32Decode(value)` | `h.base32_decode(value)` | Decoded UTF-8 text |
 | `base64Encode` | `{{ value \| base64Encode options }}` | `base64Encode(value, options)` | `h.base64_encode(value, options)` | Base64 text |
 | `base64Decode` | `{{ value \| base64Decode options }}` | `base64Decode(value, options)` | `h.base64_decode(value, options)` | Decoded UTF-8 text |
 | `hexEncode` | `{{ value \| hexEncode uppercase }}` | `hexEncode(value, uppercase)` | `h.hex_encode(value, uppercase)` | Hexadecimal text |
@@ -850,6 +907,9 @@ or pass them through protected Lua arguments; never place them directly in workf
 
 | Function | Go template | Expr | Lua | Result |
 | --- | --- | --- | --- | --- |
+| `parseBytes` | `{{ size \| parseBytes }}` | `parseBytes(size)` | `h.parse_bytes(size)` | Integer byte count |
+| `formatBytes` | `{{ n \| formatBytes }}` | `formatBytes(n)` | `h.format_bytes(n)` | Size with the largest exact binary unit |
+| `mimeTypeByExtension` | `{{ ext \| mimeTypeByExtension }}` | `mimeTypeByExtension(ext)` | `h.mime_type_by_extension(ext)` | MIME type or an empty string for an unknown extension |
 | `baseConvert` | `{{ value \| baseConvert from to uppercase }}` | `baseConvert(value, from, to, uppercase)` | `h.base_convert(value, from, to, uppercase)` | Signed integer in another base |
 | `romanEncode` | `{{ value \| romanEncode }}` | `romanEncode(value)` | `h.roman_encode(value)` | Canonical Roman numeral |
 | `romanDecode` | `{{ value \| romanDecode }}` | `romanDecode(value)` | `h.roman_decode(value)` | Integer |
@@ -864,6 +924,18 @@ or pass them through protected Lua arguments; never place them directly in workf
 `baseConvert` supports bases 2 through 36 and arbitrary-size integers; `uppercase` is optional and
 defaults to `false`. Roman numerals cover 1 through 3999 and decoding rejects non-canonical forms.
 Empty text has zero lines, and a terminal newline does not add another empty line.
+
+`parseBytes` uses the same units as the `file` step. Supply a non-negative integer immediately
+followed by `B`, `KiB`, `MiB`, `GiB`, or `TiB`. Lua rejects counts that its number type would
+round. `formatBytes(1048576)` returns `1MiB` and `formatBytes(1536)` returns `1536B`, so both
+results parse back to the original byte count.
+
+Pass the leading dot to `mimeTypeByExtension`. Go augments its MIME table with the host's
+system database, so mappings can vary by machine and may include a charset parameter.
+
+```gotemplate
+{{ "logo.png" | pathExt | mimeTypeByExtension }}
+```
 
 ## Secure generators and current time
 
@@ -957,8 +1029,8 @@ in every Wuko Expr surface, and in Lua as `wuko.helpers`. Expr surfaces include 
 polling `until` expressions, batch, foreach, and matrix expressions, composite-action inputs and
 outputs, and the `set` and `assert` steps.
 
-Helpers cannot read the process environment or filesystem, execute commands, access the network,
-or quote shell commands. Hashes are deterministic; generator and current-time helpers, including
+Helpers cannot read arbitrary files or process environment variables, execute commands, access
+the network, or quote shell commands. MIME and timezone lookups can use host system data. Hashes are deterministic; generator and current-time helpers, including
 reference-less natural-time parsing, are the only nondeterministic functions. They use the
 operating system's cryptographic random source or clock and may change whenever an expression or
 template is evaluated again. JSON and YAML serialization does not make a value safe to interpolate

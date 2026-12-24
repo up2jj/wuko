@@ -1,6 +1,7 @@
 package expression
 
 import (
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -8,6 +9,32 @@ import (
 	"strings"
 	"unicode/utf8"
 )
+
+// Base32Encode encodes UTF-8 text with the standard padded Base32 alphabet.
+func Base32Encode(value string) (string, error) {
+	if len(value) > maxTextResultBytes || base32.StdEncoding.EncodedLen(len(value)) > maxTextResultBytes {
+		return "", fmt.Errorf("base32 result exceeds memory budget")
+	}
+	return base32.StdEncoding.EncodeToString([]byte(value)), nil
+}
+
+// Base32Decode requires standard padded Base32 and a UTF-8 result.
+func Base32Decode(value string) (string, error) {
+	if len(value) > base32.StdEncoding.EncodedLen(maxTextResultBytes) {
+		return "", fmt.Errorf("base32 result exceeds memory budget")
+	}
+	decoded, err := base32.StdEncoding.DecodeString(value)
+	if err != nil {
+		return "", fmt.Errorf("decoding base32: %w", err)
+	}
+	if len(decoded) > maxTextResultBytes {
+		return "", fmt.Errorf("base32 result exceeds memory budget")
+	}
+	if !utf8.Valid(decoded) {
+		return "", fmt.Errorf("decoded base32 is not valid UTF-8")
+	}
+	return string(decoded), nil
+}
 
 // Base64Encode encodes UTF-8 text using the configured Base64 alphabet and padding.
 func Base64Encode(value string, options map[string]any) (string, error) {

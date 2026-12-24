@@ -193,7 +193,7 @@ func utilityString(name string, value any) (string, error) {
 // exprText adapts a single-string helper to Expr. The declared Expr signature keeps a
 // literal of the wrong type a compile error; the checked assertion turns a dynamically
 // typed value, such as vars.<name>, into a named error instead of a bare panic message.
-func exprText(name string, run func(string) (string, error)) func(...any) (any, error) {
+func exprText[T any](name string, run func(string) (T, error)) func(...any) (any, error) {
 	return func(values ...any) (any, error) {
 		text, err := utilityString(name+" value", values[0])
 		if err != nil {

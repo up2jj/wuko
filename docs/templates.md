@@ -432,6 +432,7 @@ treating untrusted values as executable shell source. Wuko does not add filesyst
 command-execution, or environment-lookup functions; templates receive only the documented data
 roots and [helpers](template-functions.md). The clock and secure randomness are reachable only
 through the explicitly named `currentTime`, `unixTimestamp`, generator helpers, and
-`parseNaturalTime` when its reference is omitted; every other helper invocation is deterministic.
+`parseNaturalTime` when its reference is omitted. MIME mappings and timezone rules can vary
+with the system databases installed on the host.
 Prefer capturing time with the recordable, `--var`-overridable [`time`
 step](steps-data.md#time), then pass its output or variable to the time helpers.

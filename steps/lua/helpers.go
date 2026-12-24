@@ -2,6 +2,7 @@ package lua
 
 import (
 	"fmt"
+	"mime"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -74,15 +75,32 @@ func helperFunctions() map[string]glua.LGFunction {
 		"parse_natural_time":        helperParseNaturalTime,
 		"add_time":                  helperAddTime,
 		"format_time":               helperFormatTime,
-		"path_base":                 helperPathText("path_base", filepath.Base),
-		"path_dir":                  helperPathText("path_dir", filepath.Dir),
-		"path_ext":                  helperPathText("path_ext", filepath.Ext),
-		"path_stem":                 helperPathText("path_stem", expression.PathStem),
-		"path_clean":                helperPathText("path_clean", filepath.Clean),
+		"parse_duration":            helperTextResult("parse_duration", expression.ParseDuration),
+		"format_duration":           helperFormatDuration,
+		"duration_between":          helperStringPair("duration_between", expression.DurationBetween),
+		"convert_timezone":          helperStringPair("convert_timezone", expression.ConvertTimezone),
+		"parse_bytes":               helperParseBytes,
+		"format_bytes":              helperFormatBytes,
+		"is_ip":                     helperStringFunction("is_ip", expression.IsIP),
+		"is_ipv6":                   helperStringFunction("is_ipv6", expression.IsIPv6),
+		"is_private_ip":             helperStringFunction("is_private_ip", expression.IsPrivateIP),
+		"is_loopback_ip":            helperStringFunction("is_loopback_ip", expression.IsLoopbackIP),
+		"cidr_contains":             helperStringPair("cidr_contains", expression.CIDRContains),
+		"join_host_port":            helperJoinHostPort,
+		"split_host_port":           helperTextResult("split_host_port", expression.SplitHostPort),
+		"parse_email":               helperTextResult("parse_email", expression.ParseEmail),
+		"mime_type_by_extension":    helperStringFunction("mime_type_by_extension", mime.TypeByExtension),
+		"base32_encode":             helperTextResult("base32_encode", expression.Base32Encode),
+		"base32_decode":             helperTextResult("base32_decode", expression.Base32Decode),
+		"path_base":                 helperStringFunction("path_base", filepath.Base),
+		"path_dir":                  helperStringFunction("path_dir", filepath.Dir),
+		"path_ext":                  helperStringFunction("path_ext", filepath.Ext),
+		"path_stem":                 helperStringFunction("path_stem", expression.PathStem),
+		"path_clean":                helperStringFunction("path_clean", filepath.Clean),
 		"path_join":                 helperPathJoin,
-		"path_rel":                  helperPathRel,
-		"path_is_abs":               helperPathIsAbs,
-		"path_match":                helperPathMatch,
+		"path_rel":                  helperStringPair("path_rel", filepath.Rel),
+		"path_is_abs":               helperStringFunction("path_is_abs", filepath.IsAbs),
+		"path_match":                helperStringPair("path_match", filepath.Match),
 		"parse_uri":                 helperParseURI,
 		"build_uri":                 helperBuildURI,
 		"base64_encode":             helperBase64Encode,

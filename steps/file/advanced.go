@@ -10,22 +10,15 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/up2jj/wuko/internal/bytesize"
 	"github.com/up2jj/wuko/step"
 )
 
 const defaultTailMaxBytes int64 = 1 << 20
-
-var sizeUnits = []struct {
-	suffix     string
-	multiplier int64
-}{
-	{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}, {"B", 1},
-}
 
 func (r *Runner) validateAdvanced(resolved bool) error {
 	validateSize := func(field, value string) error {
@@ -185,21 +178,7 @@ func parseSize(value string) (int64, error) {
 	if value == "" {
 		return 0, nil
 	}
-	for _, unit := range sizeUnits {
-		if !strings.HasSuffix(value, unit.suffix) {
-			continue
-		}
-		number := strings.TrimSuffix(value, unit.suffix)
-		if number == "" || strings.HasPrefix(number, "+") || strings.HasPrefix(number, "-") {
-			break
-		}
-		parsed, err := strconv.ParseInt(number, 10, 64)
-		if err != nil || parsed < 0 || (parsed > 0 && parsed > (1<<63-1)/unit.multiplier) {
-			break
-		}
-		return parsed * unit.multiplier, nil
-	}
-	return 0, fmt.Errorf("size must be a non-negative integer followed by B, KiB, MiB, GiB, or TiB")
+	return bytesize.Parse(value)
 }
 
 func validateSizeRange(minimum, maximum string) error {
