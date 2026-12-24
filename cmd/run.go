@@ -15,6 +15,7 @@ import (
 	"github.com/up2jj/wuko/correlation"
 	"github.com/up2jj/wuko/diagnostic"
 	"github.com/up2jj/wuko/engine"
+	"github.com/up2jj/wuko/logging"
 	"github.com/up2jj/wuko/process"
 	reporterpkg "github.com/up2jj/wuko/reporter"
 	"github.com/up2jj/wuko/step"
@@ -465,7 +466,8 @@ func runWorkflow(command *cobra.Command, deps dependencies, args []string, confi
 			if active == nil {
 				return fmt.Errorf("scheduled workflow %q dependency plan is unavailable", definition.Name)
 			}
-			return executePlan(ctx, active)
+			err := executePlan(ctx, active)
+			return errors.Join(err, logging.FromContext(command.Context()).TakeFailures())
 		},
 		// A failed occurrence keeps its schedule, exactly as a direct scheduled run does; only
 		// the destination the host honors ends the loop.

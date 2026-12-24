@@ -3,6 +3,7 @@ package logging
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -81,4 +82,33 @@ func TestExplicitLogCancellation(t *testing.T) {
 			t.Fatal(s)
 		}
 	})
+}
+
+type discardSession struct{}
+
+func (discardSession) Write(context.Context, sdk.LogRecord) error { return nil }
+func (discardSession) Close(context.Context) error                { return nil }
+
+func TestPluginQueueCloseDuringWrites(t *testing.T) {
+	t.Parallel()
+	q := queuedWriter{open: func(context.Context) (sdk.LogHandlerSession, error) { return discardSession{}, nil }, failed: func(error) {}}
+	var wg sync.WaitGroup
+	for _, source := range []string{Step, Reporter, Step, Reporter} {
+		wg.Go(func() {
+			for range 200 {
+				_ = q.Write(t.Context(), sdk.LogRecord{Source: source})
+			}
+		})
+	}
+	for range 2 {
+		if err := q.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+	wg.Wait()
+	for _, source := range []string{Step, Reporter} {
+		if err := q.Write(t.Context(), sdk.LogRecord{Source: source}); err == nil {
+			t.Errorf("%s write accepted after close", source)
+		}
+	}
 }

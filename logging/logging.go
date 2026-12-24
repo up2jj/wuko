@@ -37,31 +37,35 @@ type Options struct {
 
 type session struct {
 	Options
+	global       Config
 	mu           sync.Mutex // warnings and deferred errors
 	bindMu       sync.Mutex // destination registry
 	destinations map[string]*destination
-	files        map[string]*rotation
+	declared     map[string]bool // override names that reached a typed handler
 	warned       map[string]bool
 	failures     map[string]error
 	seq          atomic.Uint64
 }
 
 type destination struct {
-	name    string
-	h       handler
-	writer  sdk.LogHandlerSession
-	plugins Plugins
+	name   string
+	h      handler
+	writer sdk.LogHandlerSession
 }
 
+// A disabled handler keeps its route, without a destination, so a child
+// workflow can enable it with the plugins of the scope that declared it.
 type route struct {
 	*destination
-	h handler
+	name    string
+	h       handler
+	plugins Plugins
 }
 
 // Scope owns a routing table and shares its destinations with child workflows.
 type Scope struct {
 	root   *session
-	config Config
+	config Config // declared handlers, before command line overrides
 	routes []route
 }
 
@@ -87,14 +91,14 @@ func New(ctx context.Context, c Config, o Options) (*Scope, error) {
 	if o.Stderr == nil {
 		o.Stderr = io.Discard
 	}
-	root := &session{Options: o, destinations: map[string]*destination{}, files: map[string]*rotation{}, warned: map[string]bool{}, failures: map[string]error{}}
+	root := &session{Options: o, global: c, destinations: map[string]*destination{}, declared: map[string]bool{}, warned: map[string]bool{}, failures: map[string]error{}}
 	return (&Scope{root: root}).derive(ctx, c, true)
 }
 
 // Reopen rebinds the global handlers after an interactive picker has closed
 // the previous run and reset its plugin manager. No writers may still be active.
 func (s *Scope) Reopen(ctx context.Context) error {
-	next, err := New(ctx, s.config, s.root.Options)
+	next, err := (&Scope{root: s.root}).derive(ctx, s.root.global, true)
 	if err == nil {
 		*s = *next
 	}
@@ -109,29 +113,35 @@ func (s *Scope) Child(ctx context.Context, c Config) (*Scope, error) {
 }
 
 func (s *Scope) derive(ctx context.Context, c Config, global bool) (*Scope, error) {
-	raw := map[string]map[string]any{}
-	maps.Copy(raw, s.config.Handlers)
+	declared := map[string]map[string]any{}
+	maps.Copy(declared, s.config.Handlers)
 	for name, fields := range c.Handlers {
-		raw[name] = overlay(raw[name], fields)
+		declared[name] = overlay(declared[name], fields)
 	}
+	raw := maps.Clone(declared)
 	for name, fields := range s.root.Overrides.Handlers {
+		// A flag may override a field of a handler that only another workflow declares.
+		if name != "default" && declared[name] == nil && fields["type"] == nil {
+			continue
+		}
 		raw[name] = overlay(raw[name], fields)
 	}
-	child := &Scope{root: s.root, config: Config{Handlers: raw}}
+	child := &Scope{root: s.root, config: Config{Handlers: declared}}
 	if len(raw) == 0 {
-		raw = map[string]map[string]any{"default": {"type": "stderr"}}
+		raw["default"] = map[string]any{"type": "stderr"}
 	}
+	s.root.bindMu.Lock()
+	for name := range raw {
+		s.root.declared[name] = true
+	}
+	s.root.bindMu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(raw)) {
 		if !identifier.MatchString(name) {
 			return nil, fmt.Errorf("invalid log handler name %q", name)
 		}
 		fields := raw[name]
-		// A flag may override a field of a handler declared later, inside a workflow.
 		if name == "default" && fields["type"] == nil {
 			fields = overlay(map[string]any{"type": "stderr"}, fields)
-		}
-		if global && fields["type"] == nil && c.Handlers[name] == nil {
-			continue
 		}
 		h, err := parse(fields)
 		if err != nil {
@@ -142,27 +152,38 @@ func (s *Scope) derive(ctx context.Context, c Config, global bool) (*Scope, erro
 				h.Path = filepath.Join(s.root.Dir, h.Path)
 			}
 			h.Path = filepath.Clean(h.Path)
+			if slices.ContainsFunc(child.routes, func(other route) bool {
+				return other.h.Path == h.Path && !reflect.DeepEqual(other.h.Rotation, h.Rotation)
+			}) {
+				return nil, fmt.Errorf("logging.handlers.%s: conflicting rotation settings for %s", name, h.Path)
+			}
 		}
-		var d *destination
+		rt := route{name: name, h: h}
+		if strings.Contains(h.Type, ".") {
+			rt.plugins = s.pluginsFor(ctx, name, h.Type, global)
+		}
 		if h.Enabled {
-			plugins := s.root.GlobalPlugins
-			if !global && strings.Contains(h.Type, ".") && s.root.WorkflowPlugins != nil {
-				plugins = s.root.WorkflowPlugins(ctx)
-			}
-			for _, parent := range s.routes {
-				if parent.destination != nil && parent.name == name && parent.h.Type == h.Type {
-					plugins = parent.plugins
-					break
-				}
-			}
-			d, err = s.root.bind(ctx, name, h, plugins)
+			rt.destination, err = s.root.bind(ctx, name, h, rt.plugins)
 			if err != nil {
 				return nil, fmt.Errorf("logging.handlers.%s: %w", name, err)
 			}
 		}
-		child.routes = append(child.routes, route{d, h})
+		child.routes = append(child.routes, rt)
 	}
 	return child, nil
+}
+
+// An inherited handler keeps the plugins of the scope that declared it.
+func (s *Scope) pluginsFor(ctx context.Context, name, kind string, global bool) Plugins {
+	for _, parent := range s.routes {
+		if parent.name == name && parent.h.Type == kind {
+			return parent.plugins
+		}
+	}
+	if !global && s.root.WorkflowPlugins != nil {
+		return s.root.WorkflowPlugins(ctx)
+	}
+	return s.root.GlobalPlugins
 }
 
 func (s *session) bind(ctx context.Context, name string, h handler, plugins Plugins) (*destination, error) {
@@ -182,6 +203,7 @@ func (s *session) bind(ctx context.Context, name string, h handler, plugins Plug
 	}
 	d := &destination{name: name, h: h}
 	var output io.Writer
+	var file *fileWriter
 	switch h.Type {
 	case "stderr":
 		output = s.Stderr
@@ -191,15 +213,11 @@ func (s *session) bind(ctx context.Context, name string, h handler, plugins Plug
 			output = s.Stderr
 		}
 	case "file":
-		if prev, ok := s.files[h.Path]; ok && !reflect.DeepEqual(prev, h.Rotation) {
-			return nil, fmt.Errorf("conflicting rotation settings for %s", h.Path)
-		}
-		s.files[h.Path] = h.Rotation
-		output = fileWriter{h.Path, h.Rotation}
+		file = &fileWriter{path: h.Path, policy: h.Rotation, failed: func(err error) { s.failure(d, err, false) }}
+		output = file
 	case "syslog":
 		d.writer = &systemWriter{tag: h.Tag, facility: h.Facility}
 	default:
-		d.plugins = plugins
 		if plugins == nil {
 			return nil, fmt.Errorf("plugin handler %q unavailable", h.Type)
 		}
@@ -227,6 +245,9 @@ func (s *session) bind(ctx context.Context, name string, h handler, plugins Plug
 			handler = slog.NewJSONHandler(output, opts)
 		}
 		d.writer = sdk.NewSlogHandler(handler)
+		if file != nil {
+			d.writer = fileSession{d.writer, file}
+		}
 	}
 	s.destinations[id] = d
 	return d, nil
@@ -262,7 +283,7 @@ func (s *Scope) Validate(e Entry) error {
 		return err
 	}
 	for _, name := range e.Handlers {
-		if _, ok := s.config.Handlers[name]; !ok && !(len(s.config.Handlers) == 0 && name == "default") {
+		if !slices.ContainsFunc(s.routes, func(r route) bool { return r.name == name }) {
 			return fmt.Errorf("unknown log handler %q", name)
 		}
 	}
@@ -391,11 +412,26 @@ func (s *Scope) Close(ctx context.Context) error {
 	dest := root.destinations
 	root.destinations = map[string]*destination{}
 	root.bindMu.Unlock()
+	// One slow destination must not use up the deadline of the others.
+	var wg sync.WaitGroup
 	for _, d := range dest {
-		if err := d.writer.Close(ctx); err != nil {
-			root.failure(d, err, false)
-		}
+		wg.Go(func() {
+			if err := d.writer.Close(ctx); err != nil {
+				root.failure(d, err, false)
+			}
+		})
 	}
+	wg.Wait()
+	return s.TakeFailures()
+}
+
+// TakeFailures returns and clears the deferred errors of on_error: fail handlers,
+// so a long-lived scheduler can report them after each occurrence.
+func (s *Scope) TakeFailures() error {
+	if s == nil {
+		return nil
+	}
+	root := s.root
 	root.mu.Lock()
 	defer root.mu.Unlock()
 	var result error
@@ -404,6 +440,19 @@ func (s *Scope) Close(ctx context.Context) error {
 	}
 	clear(root.failures)
 	return result
+}
+
+// UnusedOverrides names the command line overrides that matched no handler.
+func (s *Scope) UnusedOverrides() []string {
+	s.root.bindMu.Lock()
+	defer s.root.bindMu.Unlock()
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(s.root.Overrides.Handlers)) {
+		if !s.root.declared[name] {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func (s *Scope) Accepts(source string) bool {

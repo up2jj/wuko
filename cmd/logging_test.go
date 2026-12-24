@@ -1,14 +1,20 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/spf13/cobra"
+	"github.com/up2jj/wuko/engine"
 	"github.com/up2jj/wuko/internal/testfs"
+	"github.com/up2jj/wuko/logging"
+	"github.com/up2jj/wuko/reporter"
 	"github.com/up2jj/wuko/step"
 	logstep "github.com/up2jj/wuko/steps/log"
 )
@@ -218,6 +224,29 @@ steps:
 	for _, name := range []string{"parent", "inherit", "restrict"} {
 		if !strings.Contains(string(data), fmt.Sprintf(`"msg":"%s"`, name)) {
 			t.Fatal(string(data))
+		}
+	}
+}
+
+func TestLogObserverReportsOutcomeStatus(t *testing.T) {
+	t.Parallel()
+	for status, level := range map[engine.ExecutionStatus]string{engine.StatusCanceled: "WARN", engine.StatusTimedOut: "ERROR", engine.StatusFailed: "ERROR"} {
+		var stderr bytes.Buffer
+		scope, err := logging.New(t.Context(), logging.Config{Handlers: map[string]map[string]any{
+			"events": {"type": "stderr", "sources": []string{logging.Reporter}},
+		}}, logging.Options{Stderr: &stderr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := &cobra.Command{}
+		command.SetContext(logging.WithScope(t.Context(), scope))
+		if err := logObserver(command).Finish(t.Context(), reporter.Outcome{Status: status, Duration: time.Second}); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"level=" + level, "attrs.status=" + string(status), "attrs.duration_ms=1000"} {
+			if !strings.Contains(stderr.String(), want) {
+				t.Errorf("missing %q in %q", want, stderr.String())
+			}
 		}
 	}
 }

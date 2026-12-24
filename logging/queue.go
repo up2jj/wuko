@@ -22,12 +22,38 @@ type queuedWriter struct {
 	open     func(context.Context) (sdk.LogHandlerSession, error)
 	failed   func(error)
 	once     sync.Once
+	mu       sync.RWMutex // held for reading while sending, so Close never races a send
+	closed   bool
 	queue    chan queuedRecord
 	finished chan error
 	stop     context.CancelFunc
 }
 
 func (q *queuedWriter) Write(ctx context.Context, r sdk.LogRecord) error {
+	if r.Source != Step {
+		return q.send(ctx, queuedRecord{record: r})
+	}
+	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+	item := queuedRecord{ctx: ctx, record: r, done: make(chan error, 1)}
+	if err := q.send(ctx, item); err != nil {
+		return err
+	}
+	select {
+	case err := <-item.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// send waits for room only when a caller is waiting for the delivery result.
+func (q *queuedWriter) send(ctx context.Context, item queuedRecord) error {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+	if q.closed {
+		return errors.New("plugin log handler closed")
+	}
 	q.once.Do(func() {
 		q.queue = make(chan queuedRecord, 256)
 		q.finished = make(chan error, 1)
@@ -35,20 +61,10 @@ func (q *queuedWriter) Write(ctx context.Context, r sdk.LogRecord) error {
 		worker, q.stop = context.WithCancel(context.Background())
 		go q.run(worker)
 	})
-	item := queuedRecord{record: r}
-	if r.Source == Step {
-		ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
-		defer cancel()
-		item.ctx = ctx
-		item.done = make(chan error, 1)
+	if item.done != nil {
 		select {
 		case q.queue <- item:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		select {
-		case err := <-item.done:
-			return err
+			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -121,11 +137,17 @@ func deliveryError(err error) error {
 }
 
 func (q *queuedWriter) Close(ctx context.Context) error {
-	if q.queue == nil {
+	q.mu.Lock()
+	started := q.queue != nil && !q.closed
+	q.closed = true
+	if started {
+		close(q.queue)
+	}
+	q.mu.Unlock()
+	if !started {
 		return nil
 	}
 	defer q.stop()
-	close(q.queue)
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 	select {

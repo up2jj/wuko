@@ -237,6 +237,16 @@ func (e *Engine) run(ctx context.Context, definition *workflow.Definition, optio
 	}
 	ctx = definition.PluginContext(ctx)
 	options.secretSession = definition.SecretSession()
+	if session := definition.SecretSession(); session != nil {
+		defer func() { runErr = session.RedactError(runErr) }()
+	}
+	options = scopeProcessReplacement(definition, options, options.runtime == nil)
+	rootRun := options.runtime == nil || options.workflowRoot
+	// workflowRoot is cleared below so nested action runs do not inherit it, but the lifecycle
+	// events still have to say that this occurrence is a child workflow rather than an action.
+	childWorkflow := options.workflowRoot
+	options = prepareRunOptions(options)
+	// Handlers must share the write lock that prepareRunOptions puts on the streams.
 	ownsLogs := options.logs == nil && logging.FromContext(ctx) == nil
 	if err := options.configureLogs(ctx, definition); err != nil {
 		return nil, err
@@ -248,15 +258,6 @@ func (e *Engine) run(ctx context.Context, definition *workflow.Definition, optio
 			}
 		}()
 	}
-	if session := definition.SecretSession(); session != nil {
-		defer func() { runErr = session.RedactError(runErr) }()
-	}
-	options = scopeProcessReplacement(definition, options, options.runtime == nil)
-	rootRun := options.runtime == nil || options.workflowRoot
-	// workflowRoot is cleared below so nested action runs do not inherit it, but the lifecycle
-	// events still have to say that this occurrence is a child workflow rather than an action.
-	childWorkflow := options.workflowRoot
-	options = prepareRunOptions(options)
 	options.workflowRoot = false
 	if rootRun {
 		options.runtime.background = newBackgroundSupervisor(ctx)

@@ -65,6 +65,8 @@ Use `enabled: false` to disable a handler.
 
 Repeat `--log NAME.FIELD=VALUE` to override individual fields. The last assignment
 to each field wins. CLI overrides take precedence over workflow and global fields.
+An override without a type applies only to workflows that have the named handler. Wuko
+warns at the end of a successful command if no workflow had it.
 
 ```sh
 wuko run release --log audit.level=warn --log console.enabled=false
@@ -130,6 +132,7 @@ Wuko tries the other destinations after a write error. By default it emits one
 warning per failing handler name to stderr. With `on_error: fail`, an explicit write
 failure fails the caller. Automatic delivery or finalization failures fail the
 command at completion and preserve the workflow result in its execution report.
+A scheduled workflow reports them after each occurrence and keeps its schedule.
 
 ### File rotation
 
@@ -141,6 +144,9 @@ persists the period start across invocations. There is no timer during idle time
 
 Archives live in `PATH.wuko-archives` with UTC timestamp names. Optional
 `compress: true` creates gzip archives. Compression failure preserves the original.
+Compression and retention run in the background after a rotation, and the command
+waits for them before it exits. Work skipped while another process maintains the same
+archives happens after a later rotation.
 On rotation Wuko drops expired archives first (`max_age`), then the oldest beyond
 `max_backups`. Zero or omitted retention limits are unlimited. The active file is
 excluded. Use matching policies for all writers to a path. Rotating Wuko processes

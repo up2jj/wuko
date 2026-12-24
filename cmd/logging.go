@@ -122,6 +122,11 @@ func runWithLogging(cmd *cobra.Command, m *plugin.Manager, run func() error) (er
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 10*time.Second)
 		defer cancel()
+		if err == nil {
+			for _, name := range scope.UnusedOverrides() {
+				fmt.Fprintf(stderr, "Warning: --log %s matches no declared handler\n", name)
+			}
+		}
 		err = errors.Join(err, scope.Close(ctx))
 	}()
 	return run()
@@ -140,12 +145,17 @@ func diagnosticsFor(command *cobra.Command, deps dependencies, dir string) diagn
 func logObserver(cmd *cobra.Command) reporter.Reporter {
 	scope := logging.FromContext(cmd.Context())
 	failed := false
-	failure := func(event, name, id string) {
+	failure := func(event, name, id string, status engine.ExecutionStatus, attrs map[string]any) {
 		if failed || !scope.Accepts(logging.Reporter) {
 			return
 		}
 		failed = true
-		scope.Event(sdk.LogRecord{Level: "error", Source: logging.Reporter, Message: event, WorkflowName: name, InvocationID: id, Attrs: map[string]any{"event": event, "status": "failed"}})
+		level := "error"
+		if status == engine.StatusCanceled {
+			level = "warn"
+		}
+		attrs["event"], attrs["status"] = event, string(status)
+		scope.Event(sdk.LogRecord{Level: level, Source: logging.Reporter, Message: event, WorkflowName: name, InvocationID: id, Attrs: attrs})
 	}
 	return reporter.Funcs{
 		ProgressFunc: func(e engine.ProgressEvent) {
@@ -160,13 +170,13 @@ func logObserver(cmd *cobra.Command) reporter.Reporter {
 					failed = false
 				}
 				if e.Status == diagnostic.StatusFailed {
-					failure("schedule_failed", e.WorkflowName, string(e.InvocationID))
+					failure("schedule_failed", e.WorkflowName, string(e.InvocationID), engine.StatusFailed, map[string]any{})
 				}
 			}
 		},
 		FinishFunc: func(_ context.Context, o reporter.Outcome) error {
 			if !o.DryRun && o.Status.Unsuccessful() {
-				failure("invocation_finished", o.WorkflowName, string(o.InvocationID))
+				failure("invocation_finished", o.WorkflowName, string(o.InvocationID), o.Status, map[string]any{"duration_ms": o.Duration.Milliseconds()})
 			}
 			return nil
 		},

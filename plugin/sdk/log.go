@@ -3,6 +3,7 @@ package sdk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -87,6 +88,12 @@ func (p *Plugin) handleLog(ctx context.Context, req wireRequest) (any, error) {
 		}
 		if s == nil {
 			return nil, fmt.Errorf("log handler returned no session")
+		}
+		if err := ctx.Err(); err != nil {
+			// The host gave up on this request and will never learn the session ID.
+			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			return nil, errors.Join(err, s.Close(closeCtx))
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()

@@ -84,3 +84,32 @@ func TestSlogAdapter(t *testing.T) {
 		}
 	}
 }
+
+type closeCounter struct{ closed int }
+
+func (*closeCounter) Write(context.Context, LogRecord) error { return nil }
+func (c *closeCounter) Close(ctx context.Context) error {
+	c.closed++
+	return ctx.Err()
+}
+
+func TestCanceledOpenClosesSession(t *testing.T) {
+	t.Parallel()
+	p, err := New("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := new(closeCounter)
+	ctx, cancel := context.WithCancel(t.Context())
+	err = RegisterLogHandler(p, "collector", LogHandler[struct{}]{Open: func(context.Context, struct{}) (LogHandlerSession, error) {
+		cancel()
+		return session, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.handleLog(ctx, wireRequest{Method: "log.open", Params: json.RawMessage(`{"type":"acme.collector","with":{}}`)})
+	if !errors.Is(err, context.Canceled) || session.closed != 1 || len(p.logSessions) != 0 {
+		t.Fatalf("err=%v closed=%d sessions=%d", err, session.closed, len(p.logSessions))
+	}
+}

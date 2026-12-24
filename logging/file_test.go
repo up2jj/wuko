@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/up2jj/wuko/internal/filelock"
 	"github.com/up2jj/wuko/internal/testfs"
 )
 
@@ -23,11 +24,13 @@ func TestRotateOnFirstConditionAndRetain(t *testing.T) {
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(t *testing.T) {
+		f := &fileWriter{path: path, policy: cfg.Rotation, failed: func(err error) { t.Error(err) }}
 		write := func(data string) {
 			t.Helper()
-			if _, err := (fileWriter{path, cfg.Rotation}).Write([]byte(data)); err != nil {
+			if _, err := f.Write([]byte(data)); err != nil {
 				t.Fatal(err)
 			}
+			f.maintenance.Wait()
 		}
 		check := func(want ...string) {
 			t.Helper()
@@ -98,7 +101,8 @@ func TestCompressionFailureAndPrune(t *testing.T) {
 func TestConcurrentRotation(t *testing.T) {
 	t.Parallel()
 	if path := os.Getenv("WUKO_TEST_ROTATE_PATH"); path != "" {
-		f := fileWriter{path, &rotation{bytes: 80}}
+		f := &fileWriter{path: path, policy: &rotation{bytes: 80}, failed: func(err error) { t.Error(err) }}
+		defer f.maintenance.Wait()
 		for i := range 20 {
 			if _, err := fmt.Fprintf(f, "{\"id\":\"%s-%02d\"}\n", os.Getenv("WUKO_TEST_ROTATE_ID"), i); err != nil {
 				t.Fatal(err)
@@ -143,5 +147,57 @@ func TestConcurrentRotation(t *testing.T) {
 				t.Fatal(seen)
 			}
 		}
+	}
+}
+
+func TestRotationKeepsRecordWhenMaintenanceFails(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit")
+	var failure error
+	f := &fileWriter{path: path, policy: &rotation{bytes: 4, Compress: true}, failed: func(err error) { failure = err }}
+	if _, err := f.Write([]byte("old\n")); err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the lock's path makes maintenance fail after the rename.
+	if err := os.Mkdir(filepath.Join(f.archiveDir(), "maintenance.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("new\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.maintenance.Wait()
+	if failure == nil {
+		t.Error("maintenance failure not reported")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "new\n" {
+		t.Fatalf("active file %q: %v", data, err)
+	}
+}
+
+func TestWriteDoesNotWaitForMaintenance(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit")
+	f := &fileWriter{path: path, policy: &rotation{bytes: 4, Compress: true}, failed: func(err error) { t.Error(err) }}
+	if _, err := f.Write([]byte("one\n")); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filelock.Acquire(t.Context(), filepath.Join(f.archiveDir(), "maintenance.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("two\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.maintenance.Wait()
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("six\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.maintenance.Wait()
+	// The later pass also compresses the archive that was skipped.
+	if files, _ := filepath.Glob(f.archiveDir() + "/*.gz"); len(files) != 2 {
+		t.Fatal(files)
 	}
 }

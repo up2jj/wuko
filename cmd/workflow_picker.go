@@ -331,10 +331,9 @@ func resetWorkflowPickerPlugins(ctx context.Context, deps dependencies, runErr e
 	}
 	closeErr := scope.Close(resetCtx)
 	resetErr := deps.plugins.Reset(resetCtx, pluginStopReason(runErr))
-	if err := errors.Join(closeErr, resetErr); err != nil {
-		return err
-	}
-	return scope.Reopen(resetCtx)
+	// The picker keeps running after a teardown error, so its handlers must be usable
+	// again, and a slow teardown must not consume the time needed to rebind them.
+	return errors.Join(closeErr, resetErr, scope.Reopen(context.WithoutCancel(ctx)))
 }
 
 func workflowPickerPath(path string) string {
