@@ -2,6 +2,7 @@ package expression
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"text/template"
@@ -96,6 +97,15 @@ func TemplateFuncsWithSecret(resolver SecretResolver) template.FuncMap {
 		"parseNaturalTime":        templateParseNaturalTime,
 		"addTime":                 templateAddTime,
 		"formatTime":              templateFormatTime,
+		"pathBase":                filepath.Base,
+		"pathDir":                 filepath.Dir,
+		"pathExt":                 filepath.Ext,
+		"pathStem":                PathStem,
+		"pathJoin":                filepath.Join,
+		"pathClean":               filepath.Clean,
+		"pathRel":                 filepath.Rel,
+		"pathIsAbs":               filepath.IsAbs,
+		"pathMatch":               filepath.Match,
 		"parseURI":                ParseURI,
 		"buildURI":                BuildURI,
 		"base64Encode":            templateBase64Encode,
@@ -180,18 +190,18 @@ func exprOptions() []expr.Option {
 		// helpers. Disabling the builtin fails such an expression at compile time with
 		// "unknown name now".
 		expr.DisableBuiltin("now"),
-		exprCaseFunction("alternateCase", AlternateCase),
-		exprCaseFunction("camelCase", CamelCase),
-		exprCaseFunction("capitalize", Capitalize),
-		exprCaseFunction("constantCase", ConstantCase),
-		exprCaseFunction("dotCase", DotCase),
-		exprCaseFunction("kebabCase", KebabCase),
-		exprCaseFunction("pascalCase", PascalCase),
-		exprCaseFunction("sentenceCase", SentenceCase),
-		exprCaseFunction("snakeCase", SnakeCase),
-		exprCaseFunction("swapCase", SwapCase),
-		exprCaseFunction("titleCase", TitleCase),
-		exprCaseFunction("trainCase", TrainCase),
+		exprStringFunction("alternateCase", AlternateCase),
+		exprStringFunction("camelCase", CamelCase),
+		exprStringFunction("capitalize", Capitalize),
+		exprStringFunction("constantCase", ConstantCase),
+		exprStringFunction("dotCase", DotCase),
+		exprStringFunction("kebabCase", KebabCase),
+		exprStringFunction("pascalCase", PascalCase),
+		exprStringFunction("sentenceCase", SentenceCase),
+		exprStringFunction("snakeCase", SnakeCase),
+		exprStringFunction("swapCase", SwapCase),
+		exprStringFunction("titleCase", TitleCase),
+		exprStringFunction("trainCase", TrainCase),
 		expr.Function("default", func(values ...any) (any, error) {
 			return defaultValue(values[1], values[0]), nil
 		}, new(func(any, any) any)),
@@ -306,6 +316,15 @@ func exprOptions() []expr.Option {
 		expr.Function("parseNaturalTime", exprParseNaturalTime, new(func(...any) string)),
 		expr.Function("addTime", exprAddTime, new(func(...any) string)),
 		expr.Function("formatTime", exprFormatTime, new(func(...any) string)),
+		exprStringFunction("pathBase", filepath.Base),
+		exprStringFunction("pathDir", filepath.Dir),
+		exprStringFunction("pathExt", filepath.Ext),
+		exprStringFunction("pathStem", PathStem),
+		exprStringFunction("pathClean", filepath.Clean),
+		expr.Function("pathJoin", exprPathJoin, new(func(...string) string)),
+		expr.Function("pathRel", exprPathRel, new(func(string, string) string)),
+		expr.Function("pathIsAbs", exprPathIsAbs, new(func(string) bool)),
+		expr.Function("pathMatch", exprPathMatch, new(func(string, string) bool)),
 		expr.Function("parseURI", func(values ...any) (any, error) {
 			return ParseURI(values[0].(string))
 		}, new(func(string) map[string]any)),
@@ -367,7 +386,7 @@ func exprOptions() []expr.Option {
 	}
 }
 
-func exprCaseFunction(name string, run func(string) string) expr.Option {
+func exprStringFunction(name string, run func(string) string) expr.Option {
 	return expr.Function(name, func(values ...any) (any, error) {
 		value, err := utilityString(name+" value", values[0])
 		if err != nil {

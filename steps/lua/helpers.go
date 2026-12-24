@@ -2,6 +2,7 @@ package lua
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -73,6 +74,15 @@ func helperFunctions() map[string]glua.LGFunction {
 		"parse_natural_time":        helperParseNaturalTime,
 		"add_time":                  helperAddTime,
 		"format_time":               helperFormatTime,
+		"path_base":                 helperPathText("path_base", filepath.Base),
+		"path_dir":                  helperPathText("path_dir", filepath.Dir),
+		"path_ext":                  helperPathText("path_ext", filepath.Ext),
+		"path_stem":                 helperPathText("path_stem", expression.PathStem),
+		"path_clean":                helperPathText("path_clean", filepath.Clean),
+		"path_join":                 helperPathJoin,
+		"path_rel":                  helperPathRel,
+		"path_is_abs":               helperPathIsAbs,
+		"path_match":                helperPathMatch,
 		"parse_uri":                 helperParseURI,
 		"build_uri":                 helperBuildURI,
 		"base64_encode":             helperBase64Encode,

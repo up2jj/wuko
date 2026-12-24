@@ -47,6 +47,7 @@ results and are available only when the workflow explicitly declares the pinned 
 - [Collections](#collections)
 - [Expr-only typed collection operations](#expr-only-typed-collection-operations)
 - [Parsing and serialization](#parsing-and-serialization)
+- [Path functions](#path-functions)
 - [URI functions](#uri-functions)
 - [Conventional Commit functions](#conventional-commit-functions)
 - [Time functions](#time-functions)
@@ -446,6 +447,50 @@ Lua does not expose `h.parse_json` or `h.parse_yaml`. It decodes with
 spec:
   labels:{{ .vars.labels | toYAML | nindent 4 }}
 ```
+
+## Path functions
+
+These helpers follow the host's Go `path/filepath` rules. They work on strings without reading
+the filesystem, following symlinks, or resolving paths against the workflow's working directory.
+Arguments have the same order in all three languages. A template pipeline supplies the last one.
+
+| Function | Go template | Expr | Lua | Result |
+| --- | --- | --- | --- | --- |
+| `pathBase` | `{{ p \| pathBase }}` | `pathBase(p)` | `h.path_base(p)` | Last element, ignoring trailing separators |
+| `pathDir` | `{{ p \| pathDir }}` | `pathDir(p)` | `h.path_dir(p)` | Cleaned directory portion, or `.` for a bare name |
+| `pathExt` | `{{ p \| pathExt }}` | `pathExt(p)` | `h.path_ext(p)` | Suffix from the final dot in the last element, or an empty string |
+| `pathStem` | `{{ p \| pathStem }}` | `pathStem(p)` | `h.path_stem(p)` | Base name without its last extension, or the whole name if only dots would remain |
+| `pathJoin` | `{{ pathJoin a b c }}` | `pathJoin(a, b, c)` | `h.path_join(a, b, c)` | Cleaned path from any number of string arguments |
+| `pathClean` | `{{ p \| pathClean }}` | `pathClean(p)` | `h.path_clean(p)` | Simplifies repeated separators, `.` and `..` |
+| `pathRel` | `{{ target \| pathRel base }}` | `pathRel(base, target)` | `h.path_rel(base, target)` | Path from `base` to `target` |
+| `pathIsAbs` | `{{ p \| pathIsAbs }}` | `pathIsAbs(p)` | `h.path_is_abs(p)` | Whether the path is absolute |
+| `pathMatch` | `{{ p \| pathMatch pattern }}` | `pathMatch(pattern, p)` | `h.path_match(pattern, p)` | Whether the pattern matches the entire path |
+
+For `dist/app.tar.gz`, the extension is `.gz` and the stem is `app.tar`. For `.env`, Go treats the
+whole name as the extension and Wuko keeps `.env` as the stem. The stem of `.env.local` is `.env`.
+`pathJoin` skips empty strings and returns an empty string if no non-empty parts are supplied.
+`pathRel` fails if one argument is absolute and the other is relative.
+
+`pathMatch` supports `*`, `?`, and character classes such as `[a-z]`. Wildcards do not cross
+directory separators. A malformed pattern fails the call. Use the `glob` step for recursive
+`**` file discovery, or apply `pathMatch` to the base name to filter a list at any depth.
+The example below filters the file objects returned by a `glob` step with the ID `files`. For a list
+of plain path strings, use `pathBase(#)` instead.
+
+```yaml
+- id: sources
+  type: set
+  with:
+    variable: go_files
+    expr: 'filter(steps.files.files, {pathMatch("*.go", pathBase(.path))})'
+```
+
+```gotemplate
+{{ "src/cmd/main.go" | pathRel "src" | pathJoin "build" }}
+```
+
+This renders `build/cmd/main.go`. The equivalent Lua call is
+`h.path_join("build", h.path_rel("src", "src/cmd/main.go"))`.
 
 ## URI functions
 
