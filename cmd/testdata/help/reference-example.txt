@@ -23,6 +23,7 @@ Global Flags:
       --debug                   trace workflow loading, validation, and execution to stderr (may expose non-secret configuration)
       --env-loader stringArray  load the invocation environment with auto, none, mise, asdf, or direnv (repeatable)
       --frozen-lockfile         require existing local plugin pins without modifying wuko.lock
+      --log stringArray         configure a log handler (NAME.FIELD=VALUE; repeatable)
       --no-config               ignore CLI configuration, including the default workflow
 
 Behavior:

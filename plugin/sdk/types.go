@@ -12,11 +12,12 @@ import (
 	"time"
 )
 
-// Protocol is the newest protocol the SDK speaks. A plugin that uses no v4 capability also
-// answers a host that offers ProtocolV3, so rebuilding a plugin pinned to v3 keeps it working.
-const Protocol = "wuko.plugin/v4"
+// Protocol is the newest protocol the SDK speaks. A plugin without log handlers supports v4 and also
+// answers a host that offers ProtocolV3 if no v4 capability is used, so rebuilding a plugin pinned to v3 keeps it working.
+const Protocol = "wuko.plugin/v5"
+const ProtocolV4 = "wuko.plugin/v4"
 
-// ProtocolV3 is the previous protocol, still answered for plugins without v4 capabilities.
+// ProtocolV3 is supported by plugins without v4 or v5 capabilities.
 const ProtocolV3 = "wuko.plugin/v3"
 
 // Error is a protocol error with a stable machine-readable code.

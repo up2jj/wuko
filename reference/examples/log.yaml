@@ -4,9 +4,12 @@
   workflow: |
     version: 1
     name: syslog-basic
+    logging:
+      handlers:
+        system: {type: syslog}
     steps:
       - id: log
-        type: syslog
+        type: log
         with:
           message: "Started {{ .workflow.name }}"
           level: notice

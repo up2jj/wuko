@@ -80,6 +80,16 @@ func readWorkflowLockInput(path string, migrate bool) (*workflowLockInput, error
 	if err := root.Decode(&header); err != nil {
 		return nil, err
 	}
+	if header.Version == 0 && header.Name == "" && len(input.requests) > 0 {
+		for i := 0; i < len(root.Content); i += 2 {
+			switch root.Content[i].Value {
+			case "plugins", "logging", "commands", "flags", "default":
+			default:
+				return nil, fmt.Errorf("unknown CLI configuration field %q", root.Content[i].Value)
+			}
+		}
+		return input, nil
+	}
 	if header.Version != 1 || header.Name == "" {
 		return nil, fmt.Errorf("workflow requires version 1 and a name")
 	}

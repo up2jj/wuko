@@ -79,6 +79,7 @@ wuko_helper()       { __wuko_sdk_call helper "$@"; }
 wuko_helper_json()  { __wuko_sdk_call helper-json "$@"; }
 wuko_secret()       { __wuko_sdk_call secret "$@"; }
 wuko_render()       { __wuko_sdk_call render "$@"; }
+wuko_log()          { __wuko_sdk_call log "$@"; }
 wuko_step()         { __wuko_sdk_call step "$@"; }
 wuko_run_workflow() { __wuko_sdk_call run-workflow "$@"; }
 wuko_call()         { __wuko_sdk_call call "$@"; }

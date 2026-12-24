@@ -57,6 +57,7 @@ import (
 	inputstep "github.com/up2jj/wuko/steps/input"
 	jsonpathstep "github.com/up2jj/wuko/steps/jsonpath"
 	keyvaluestep "github.com/up2jj/wuko/steps/key_value"
+	logstep "github.com/up2jj/wuko/steps/log"
 	logwaitstep "github.com/up2jj/wuko/steps/log_wait"
 	luastep "github.com/up2jj/wuko/steps/lua"
 	markdowneditstep "github.com/up2jj/wuko/steps/markdown_edit"
@@ -73,7 +74,6 @@ import (
 	setstep "github.com/up2jj/wuko/steps/set"
 	"github.com/up2jj/wuko/steps/shell"
 	sshstep "github.com/up2jj/wuko/steps/ssh"
-	syslogstep "github.com/up2jj/wuko/steps/syslog"
 	tablestep "github.com/up2jj/wuko/steps/table"
 	tcpprobestep "github.com/up2jj/wuko/steps/tcp_probe"
 	tempstep "github.com/up2jj/wuko/steps/temp"
@@ -307,7 +307,7 @@ func registerBuiltinSteps(registry *step.Registry) error {
 		formstep.Register, inputstep.Register, passwordstep.Register, choice.Register, datestep.Register, pathstep.Register, review.Register, tablestep.Register, dashboardstep.Register,
 		confirm.Register, assertstep.Register, checkstep.Register, printstep.Register, setstep.Register, transformstep.Register, templatestep.Register, importvarsstep.Register, decodestep.Register, jsonpathstep.Register, editstep.Register, markdowneditstep.Register, textstep.Register, extractstep.Register, semverstep.Register, httpstep.Register, tcpprobestep.Register, filestep.Register, scaffoldstep.Register, tempstep.Register, globstep.Register, watchstep.Register, cachestep.Register, changedstep.Register, requiretoolstep.Register,
 		dockerstep.Register, gitstep.Register, githubprstep.Register, githubactionsstep.Register, githubreleasestep.Register, keyvaluestep.Register, luastep.Register, logwaitstep.Register, multiplexerstep.Register, timestep.Register, shell.Register, processstep.Register, devenvstep.RegisterTask,
-		runworkflowstep.Register, syslogstep.Register, tlsstep.Register,
+		runworkflowstep.Register, logstep.Register, tlsstep.Register,
 	} {
 		if err := register(registry); err != nil {
 			return err
@@ -415,6 +415,9 @@ func newRootCmd(deps dependencies) *cobra.Command {
 	root.PersistentFlags().Bool("no-config", false, "ignore CLI configuration, including the default workflow")
 	_ = root.MarkPersistentFlagFilename("config", "yaml", "yml")
 	root.PersistentFlags().Bool("frozen-lockfile", false, "require existing local plugin pins without modifying wuko.lock")
+	root.PersistentFlags().StringArray("log", nil, "configure a log handler (NAME.FIELD=VALUE; repeatable)")
+	root.PersistentFlags().String("worker-log-config", "", "configuration origin for a resource worker")
+	_ = root.PersistentFlags().MarkHidden("worker-log-config")
 	root.PersistentFlags().BoolVar(&debug, "debug", false, "trace workflow loading, validation, and execution to stderr (may expose non-secret configuration)")
 	root.PersistentFlags().StringArray("env-loader", nil, "load the invocation environment with auto, none, mise, asdf, or direnv (repeatable)")
 	_ = root.RegisterFlagCompletionFunc("env-loader", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
@@ -450,7 +453,7 @@ func wrapPluginTeardown(command *cobra.Command, manager *plugin.Manager) {
 				defer cancel()
 				runErr = errors.Join(runErr, manager.Close(teardownCtx, pluginStopReason(runErr)))
 			}()
-			return run(command, args)
+			return runWithLogging(command, manager, func() error { return run(command, args) })
 		}
 	}
 	for _, child := range command.Commands() {
@@ -818,7 +821,7 @@ func workflowDependencySummary(dependencies map[string]string) string {
 	return "depends on " + strings.Join(items, ", ")
 }
 
-func diagnosticsFor(command *cobra.Command, deps dependencies, runDir string) diagnostic.Reporter {
+func debugFor(command *cobra.Command, deps dependencies, runDir string) diagnostic.Reporter {
 	if deps.debug == nil || !*deps.debug {
 		return nil
 	}

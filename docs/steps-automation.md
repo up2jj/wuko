@@ -1099,6 +1099,11 @@ task-to-agent flow.
 
 ## `lua`
 
+Use `wuko.log.warn("Slow response", {handlers = {"audit"}, attrs = {latency_ms = 250}})`
+to write a [structured log entry](logging.md) from `source` or `file`. The table is optional.
+The available functions are `debug`, `info`, `notice`, `warn`, `error`, `crit`, `alert`
+and `emerg`. Required delivery failures raise a Lua error.
+
 Use `wuko.ui.info("message")`, `wuko.ui.success("message")`, `wuko.ui.warn("message")`, or
 `wuko.ui.error("message")` for ordered user-facing output. They share the `print` step's symbols,
 stderr stream, terminal color policy, and secret redaction. They remain visible with quiet

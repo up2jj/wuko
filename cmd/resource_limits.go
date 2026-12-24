@@ -62,5 +62,8 @@ func resourceWorkerArgs(command *cobra.Command, args []string) []string {
 		}
 		worker = append(worker, "--"+flag.Name+"="+flag.Value.String())
 	})
+	if cfg, _ := command.Context().Value(localConfigurationKey{}).(*localConfiguration); cfg != nil && cfg.path != "" && (len(cfg.document.Logging.Handlers) > 0 || len(cfg.document.Plugins) > 0) {
+		worker = append(worker, "--worker-log-config="+cfg.path)
+	}
 	return append(append(worker, "--no-config", "--"), args...)
 }

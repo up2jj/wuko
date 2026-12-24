@@ -1,10 +1,13 @@
 version: 1
 name: syslog-demo
 description: Record workflow progress and a custom event in the local system log.
-reporter:
-  type: syslog
-  tag: wuko
-  facility: user
+logging:
+  handlers:
+    system:
+      type: syslog
+      tag: wuko
+      facility: user
+      sources: [step, reporter]
 
 steps:
   - id: check
@@ -12,7 +15,7 @@ steps:
     with: {command: uname, args: [-s], stdout: capture}
 
   - id: platform
-    type: syslog
+    type: log
     with:
       level: notice
       message: "Running {{ .workflow.name }} on {{ .steps.check.stdout | trim }}"

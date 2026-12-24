@@ -1,6 +1,6 @@
 # Executable plugins
 
-Wuko plugins are persistent executables that exchange newline-delimited JSON with Wuko over stdin and stdout. A plugin may expose namespaced steps, executors, helpers shared by Expr, Go templates, and Lua, and v3 static composite actions. Its stderr is reserved for diagnostics.
+Wuko plugins are persistent executables that exchange newline-delimited JSON with Wuko over stdin and stdout. A plugin may expose namespaced steps, executors, helpers shared by Expr, Go templates, and Lua, static composite actions and [log handlers](plugin-protocol-v5.md). Its stderr is reserved for diagnostics.
 
 Create a project from an embedded language preset:
 
@@ -14,11 +14,11 @@ wuko marketplace plugin init --list-templates
 `generic` is the default and documents the language-neutral protocol and bundle contract. The Go
 template contains a working `acme.uppercase` step, an `acme.local` executor, SDK-backed tests, an
 example workflow, and a release helper. The Elixir template contains a Mix escript with an example
-step. Every template includes a conventional `wuko.release.yaml`; it owns the native build recipe
+step and a JSON Lines collector. Every template includes a conventional `wuko.release.yaml`; it owns the native build recipe
 and returns the completed bundle directory. No template requires a `justfile`.
 
 New projects always implement Wuko's newest protocol, currently [plugin protocol
-v4](plugin-protocol-v4.md). The generated concurrent reader handles cancellation and responses to
+v5](plugin-protocol-v5.md). The generated concurrent reader handles cancellation and responses to
 plugin-to-host callbacks while operations run. The [protocol v1](plugin-protocol.md) reference
 remains available for maintaining existing plugins.
 
@@ -397,22 +397,22 @@ Workflow authors wire the step ID and event name into a
 
 ## Protocol selection
 
-Release manifests may declare `wuko.plugin/v1`, `wuko.plugin/v2`, `wuko.plugin/v3`, or
-`wuko.plugin/v4`. Wuko records that value in
+Release manifests may declare `wuko.plugin/v1`, `wuko.plugin/v2`, `wuko.plugin/v3`,
+`wuko.plugin/v4` or `wuko.plugin/v5`. Wuko records that value in
 installation markers and uses it for the handshake. Marker version 2 also records the executable
 digest. Legacy markers without `marker_version` remain readable as marker version 1; a missing
 `protocol` in a legacy marker continues to mean v1. Legacy markers do not gain executable-integrity
 checking until the plugin is reinstalled.
 
 A directly discovered development executable, or an executable found only through `PATH`, may not
-have a release manifest or marker. Wuko offers v4, then v3, then v2, then v1; an executable that answers with
+have a release manifest or marker. Wuko offers v5, then v4, then v3, then v2, then v1; an executable that answers with
 one of those versions is accepted on that answer, and one that fails the handshake outright is retried in a fresh
 process. This negotiation does not change strict v1 behavior: after v1 is selected, its
 declarations, contexts, events, and request direction remain unchanged.
 
 `wuko marketplace plugin init` always targets the newest protocol supported by that Wuko release.
 It has a project-template flag, not a protocol-selection flag. The Go template pins the matching
-Wuko module and uses `plugin/sdk` for the v4 bidirectional transport, request-scoped cancellation,
+Wuko module and uses `plugin/sdk` for the v5 bidirectional transport, request-scoped cancellation,
 serialized writes, declarations, and host callbacks. It retains bounded executor streaming and
 process-group cleanup. Other language templates implement the same wire contract. See the
 [v2 service and callback examples](plugin-protocol-v2.md#complete-service-sequence).

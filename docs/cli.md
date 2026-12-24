@@ -215,9 +215,11 @@ wuko run check --report-json report.json # versioned execution report
 wuko run check --once --report-json -    # report JSON on stdout; terminal output on stderr
 wuko run check --once --report-json - --report-json-include outputs,vars # add redacted step outputs and variables
 wuko run check --reporter plain --reporter github
-wuko run check --reporter plain --reporter syslog
+wuko run check --log system.type=syslog --log system.sources=reporter
 wuko ui check                            # run through the local browser form
 ```
+
+Each [`--log` assignment](logging.md#configuration-and-filters) overrides one field of a named handler. Put shared `logging` and logger `plugins` blocks at the top level of `wuko.yml`.
 
 Canceled runs, including graceful Ctrl+C cancellation, exit with status 130. Other failures
 exit with status 1.

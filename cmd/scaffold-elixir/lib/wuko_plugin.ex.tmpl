@@ -3,29 +3,86 @@ defmodule WukoPlugin do
   @namespace "{{NS}}"
   @step @namespace <> ".uppercase"
 
-  def main(_args), do: loop()
+  @handler @namespace <> ".collector"
 
-  defp loop do
-    case IO.read(:stdio, :line) do
-      :eof ->
-        :ok
+  # Only the loop writes protocol frames. Append in a monitored worker so
+  # step.run and cancellation can proceed during a slow write.
+  def main(_args) do
+    owner = self()
 
-      {:error, reason} ->
-        raise "reading protocol input: #{inspect(reason)}"
+    reader =
+      spawn_link(fn ->
+        IO.stream(:stdio, :line)
+        |> Enum.each(fn line ->
+          case Jason.decode(line) do
+            {:ok, frame} -> send(owner, {:frame, frame})
+            _ -> IO.puts(:stderr, "ignoring invalid protocol frame")
+          end
+        end)
 
-      line ->
-        case Jason.decode(line) do
-          {:ok, request} ->
-            {response, stop?} = dispatch(request)
-            IO.puts(Jason.encode!(response))
-            if stop?, do: :ok, else: loop()
+        send(owner, :eof)
+      end)
 
-          {:error, reason} ->
-            IO.puts(:stderr, "ignoring invalid protocol frame: #{Exception.message(reason)}")
-            loop()
+    loop(%{})
+    Process.unlink(reader)
+    Process.exit(reader, :kill)
+  end
+
+  defp loop(pending) do
+    receive do
+      {:frame, %{"method" => "cancel", "params" => %{"id" => id}}} ->
+        case Map.pop(pending, id) do
+          {nil, _} ->
+            loop(pending)
+
+          {pid, remaining} ->
+            Process.exit(pid, :kill)
+            reply(error(id, "canceled", "write canceled"))
+            loop(remaining)
         end
+
+      {:frame, %{"method" => "log.write", "id" => id} = request} ->
+        owner = self()
+        sessions = Process.get(@handler, %{})
+
+        {pid, _} =
+          spawn_monitor(fn ->
+            Process.put(@handler, sessions)
+            {response, false} = dispatch(request)
+            send(owner, {:written, self(), id, response})
+          end)
+
+        loop(Map.put(pending, id, pid))
+
+      {:written, pid, id, response} ->
+        if pending[id] == pid, do: reply(response)
+        loop(Map.delete(pending, id))
+
+      {:DOWN, _, :process, pid, _} ->
+        case Enum.find(pending, fn {_, worker} -> worker == pid end) do
+          nil ->
+            loop(pending)
+
+          {id, _} ->
+            reply(error(id, "write_failed", "writer stopped"))
+            loop(Map.delete(pending, id))
+        end
+
+      {:frame, %{"id" => _} = request} ->
+        {response, stop?} = dispatch(request)
+        reply(response)
+        if stop?, do: stop(pending), else: loop(pending)
+
+      {:frame, _} ->
+        loop(pending)
+
+      :eof ->
+        stop(pending)
     end
   end
+
+  defp reply(response), do: IO.puts(Jason.encode!(response))
+  defp stop(pending), do: Enum.each(pending, fn {_, pid} -> Process.exit(pid, :kill) end)
 
   def dispatch(%{"id" => id, "method" => "initialize", "params" => %{"protocol" => @protocol}}) do
     result = %{
@@ -34,6 +91,7 @@ defmodule WukoPlugin do
       "lifecycle" => false,
       "steps" => [%{"type" => @step}],
       "executors" => [],
+      "log_handlers" => [%{"type" => @handler}],
       "helpers" => [],
       "actions" => []
     }
@@ -58,13 +116,60 @@ defmodule WukoPlugin do
     end
   end
 
-  def dispatch(%{"id" => id, "method" => "shutdown"}), do: {%{"id" => id, "result" => %{}}, true}
+  # The stdin loop owns the session table. Each session has its own output path.
+  def dispatch(%{"id" => id, "method" => method, "params" => params})
+      when method in ["log.validate", "log.open"] do
+    case params do
+      %{"type" => @handler, "with" => %{"path" => path} = config}
+      when is_binary(path) and path != "" and map_size(config) == 1 ->
+        if method == "log.open" do
+          session = Integer.to_string(System.unique_integer([:positive]))
+          Process.put(@handler, Map.put(Process.get(@handler, %{}), session, path))
+          {%{"id" => id, "result" => %{"session" => session}}, false}
+        else
+          ok(id)
+        end
+
+      _ ->
+        {error(id, "invalid_config", "collector requires a path"), false}
+    end
+  end
+
+  def dispatch(%{"id" => id, "method" => method, "params" => %{"session" => key} = params})
+      when method in ["log.write", "log.close"] do
+    sessions = Process.get(@handler, %{})
+
+    case Map.fetch(sessions, key) do
+      :error ->
+        {error(id, "invalid_session", "unknown session"), false}
+
+      {:ok, _} when method == "log.close" ->
+        Process.put(@handler, Map.delete(sessions, key))
+        ok(id)
+
+      {:ok, path} ->
+        with %{"message" => _, "source" => _, "level" => _} = record <- params["record"],
+             :ok <- File.write(path, [Jason.encode_to_iodata!(record), "\n"], [:append]) do
+          ok(id)
+        else
+          _ -> {error(id, "write_failed", "cannot append log record"), false}
+        end
+    end
+  end
+
+  def dispatch(%{"id" => id, "method" => "shutdown"}) do
+    Process.delete(@handler)
+    {%{"id" => id, "result" => %{}}, true}
+  end
+
   def dispatch(%{"id" => id}), do: {error(id, "method_not_found", "unsupported method"), false}
 
   defp value(%{"type" => @step, "with" => %{"value" => value}})
        when is_binary(value) and value != "", do: {:ok, value}
 
   defp value(_params), do: {:error, "uppercase.value must be a non-empty string"}
+
+  defp ok(id), do: {%{"id" => id, "result" => %{}}, false}
 
   defp error(id, code, message),
     do: %{"id" => id, "error" => %{"code" => code, "message" => message}}

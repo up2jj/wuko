@@ -29,6 +29,8 @@ type Plugin struct {
 	helpers     map[string]HelperFunc
 	sessions    map[string]ExecutorSession
 	nextSession uint64
+	logs        map[string]registeredLog
+	logSessions map[string]LogHandlerSession
 }
 
 type registeredStep struct {
@@ -70,6 +72,7 @@ func New(namespace string) (*Plugin, error) {
 	}
 	return &Plugin{
 		namespace: namespace,
+		logs:      make(map[string]registeredLog), logSessions: make(map[string]LogHandlerSession),
 		actions:   make(map[string]json.RawMessage),
 		steps:     make(map[string]registeredStep),
 		executors: make(map[string]registeredExecutor),
@@ -136,12 +139,13 @@ func (plugin *Plugin) canRegister(name string, registry any) error {
 	switch values := registry.(type) {
 	case map[string]json.RawMessage:
 		_, duplicate = values[name]
-	case map[string]registeredStep:
-		_, duplicate = values[name]
-	case map[string]registeredExecutor:
-		_, duplicate = values[name]
 	case map[string]HelperFunc:
 		_, duplicate = values[name]
+	case map[string]registeredStep, map[string]registeredExecutor, map[string]registeredLog:
+		_, step := plugin.steps[name]
+		_, executor := plugin.executors[name]
+		_, log := plugin.logs[name]
+		duplicate = step || executor || log
 	}
 	if duplicate {
 		return fmt.Errorf("%q is already registered", name)
@@ -290,13 +294,18 @@ func (plugin *Plugin) Serve(ctx context.Context, input io.Reader, output io.Writ
 func (plugin *Plugin) closeSessions() {
 	plugin.mu.Lock()
 	sessions := plugin.sessions
+	logs := plugin.logSessions
+	plugin.logSessions = make(map[string]LogHandlerSession)
 	plugin.sessions = make(map[string]ExecutorSession)
 	plugin.mu.Unlock()
-	if len(sessions) == 0 {
+	if len(sessions)+len(logs) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	for _, s := range logs {
+		_ = s.Close(ctx)
+	}
 	for _, name := range sortedKeys(sessions) {
 		_ = sessions[name].Close(ctx)
 	}
@@ -316,13 +325,16 @@ func (plugin *Plugin) dispatch(ctx context.Context, req wireRequest, peer *peer)
 		plugin.mu.RUnlock()
 		switch {
 		case params.Protocol == Protocol:
+		case len(plugin.logs) > 0:
+			return nil, fmt.Errorf("log handlers require %s", Protocol)
+		case params.Protocol == ProtocolV4:
 		case params.Protocol == ProtocolV3 && requiresV4 != "":
 			return nil, fmt.Errorf("protocol %q cannot carry %s; declare %q", params.Protocol, requiresV4, Protocol)
 		case params.Protocol == ProtocolV3:
 		default:
 			return nil, fmt.Errorf("unsupported protocol %q", params.Protocol)
 		}
-		peer.v4.Store(params.Protocol == Protocol)
+		peer.v4.Store(params.Protocol == Protocol || params.Protocol == ProtocolV4)
 		plugin.mu.RLock()
 		steps := make([]stepDeclaration, 0, len(plugin.steps))
 		for _, name := range sortedKeys(plugin.steps) {
@@ -339,7 +351,17 @@ func (plugin *Plugin) dispatch(ctx context.Context, req wireRequest, peer *peer)
 		actions := sortedKeys(plugin.actions)
 		lifecycle := plugin.lifecycle != nil
 		plugin.mu.RUnlock()
-		return map[string]any{"protocol": params.Protocol, "namespace": plugin.namespace, "lifecycle": lifecycle, "steps": steps, "executors": executors, "helpers": helpers, "actions": actions}, nil
+		result := map[string]any{"protocol": params.Protocol, "namespace": plugin.namespace, "lifecycle": lifecycle, "steps": steps, "executors": executors, "helpers": helpers, "actions": actions}
+		if len(plugin.logs) > 0 {
+			var handlers []map[string]string
+			for _, name := range sortedKeys(plugin.logs) {
+				handlers = append(handlers, map[string]string{"type": plugin.namespace + "." + name})
+			}
+			result["log_handlers"] = handlers
+		}
+		return result, nil
+	case "log.open", "log.validate", "log.write", "log.close":
+		return plugin.handleLog(ctx, req)
 	case "action.get":
 		var params struct {
 			Name string `json:"name"`

@@ -1,6 +1,57 @@
 defmodule WukoPluginTest do
   use ExUnit.Case, async: true
 
+  @tag :tmp_dir
+  test "validates, opens, writes and closes a collector", %{tmp_dir: dir} do
+    call = fn method, params ->
+      {response, false} =
+        WukoPlugin.dispatch(%{"id" => "1", "method" => method, "params" => params})
+
+      response
+    end
+
+    path = Path.join(dir, "events.jsonl")
+    config = %{"type" => "{{NS}}.collector", "with" => %{"path" => path}}
+    assert call.("log.validate", config)["result"] == %{}
+    refute File.exists?(path)
+    session = call.("log.open", config)["result"]["session"]
+
+    record = %{
+      "level" => "notice",
+      "source" => "step",
+      "message" => "ready",
+      "attrs" => %{"n" => 1}
+    }
+
+    write = %{"session" => session, "record" => record}
+    assert call.("log.write", write)["result"] == %{}
+    assert Jason.decode!(File.read!(path)) == record
+    assert call.("log.close", %{"session" => session})["result"] == %{}
+    assert call.("log.write", write)["error"]["code"] == "invalid_session"
+  end
+
+  test "answers cancellation and still serves a step" do
+    frames = [
+      %{"method" => "cancel", "params" => %{"id" => "finished"}},
+      %{
+        "id" => "run",
+        "method" => "step.run",
+        "params" => %{"type" => "{{NS}}.uppercase", "with" => %{"value" => "hi"}}
+      },
+      %{"id" => "end", "method" => "shutdown"}
+    ]
+
+    input = Enum.map_join(frames, "", &(Jason.encode!(&1) <> "\n"))
+    output = ExUnit.CaptureIO.capture_io(input, fn -> WukoPlugin.main([]) end)
+
+    assert [%{"result" => %{"outputs" => %{"value" => "HI"}}}, %{"id" => "end"}] =
+             output
+             |> String.split("\n",
+               trim: true
+             )
+             |> Enum.map(&Jason.decode!/1)
+  end
+
   test "uppercases a configured value" do
     {response, false} =
       WukoPlugin.dispatch(%{

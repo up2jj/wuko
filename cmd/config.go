@@ -14,13 +14,17 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/up2jj/wuko/internal/yamlstrict"
+	"github.com/up2jj/wuko/logging"
+	"github.com/up2jj/wuko/workflow"
 	"go.yaml.in/yaml/v3"
 )
 
 type localConfigDocument struct {
-	Flags    map[string]any             `yaml:"flags"`
-	Default  *defaultInvocation         `yaml:"default"`
-	Commands map[string]commandDefaults `yaml:"commands"`
+	Logging  logging.Config                   `yaml:"logging"`
+	Plugins  map[string]workflow.PluginSource `yaml:"plugins"`
+	Flags    map[string]any                   `yaml:"flags"`
+	Default  *defaultInvocation               `yaml:"default"`
+	Commands map[string]commandDefaults       `yaml:"commands"`
 }
 
 type commandDefaults struct {
@@ -60,6 +64,7 @@ func markCLIOnly(command *cobra.Command, names ...string) {
 }
 
 type localConfiguration struct {
+	path       string
 	document   localConfigDocument
 	configured map[*pflag.Flag]bool
 }
@@ -117,6 +122,7 @@ func (configuration *localConfiguration) apply(command *cobra.Command, deps depe
 	configuration.configured = make(map[*pflag.Flag]bool)
 	command.SetContext(context.WithValue(command.Context(), localConfigurationKey{}, configuration))
 	path, err := localConfigPath(command, deps)
+	configuration.path = path
 	if err != nil {
 		return err
 	}

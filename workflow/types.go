@@ -14,6 +14,7 @@ import (
 
 	"github.com/up2jj/wuko/diagnostic"
 	"github.com/up2jj/wuko/helper"
+	"github.com/up2jj/wuko/internal/logconfig"
 	"github.com/up2jj/wuko/internal/yamlstrict"
 	workflowschedule "github.com/up2jj/wuko/schedule"
 	"github.com/up2jj/wuko/secret"
@@ -30,8 +31,9 @@ var (
 
 // Definition is a fully loaded workflow document.
 type Definition struct {
-	Version  int            `yaml:"version"`
-	Reporter ReporterConfig `yaml:"reporter,omitempty"`
+	Logging  logconfig.Config `yaml:"logging,omitempty"`
+	Version  int              `yaml:"version"`
+	Reporter ReporterConfig   `yaml:"reporter,omitempty"`
 	// PackageVersion is publisher metadata and is independent of the workflow schema Version.
 	PackageVersion string                    `yaml:"package_version,omitempty"`
 	Name           string                    `yaml:"name"`

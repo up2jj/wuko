@@ -60,6 +60,8 @@ if (!globalThis[marker]) {
 
   const sdk = {
     ...descriptor.context,
+    log: Object.fromEntries(['debug', 'info', 'notice', 'warn', 'error', 'crit', 'alert', 'emerg'].map(level =>
+      [level, (message, options = {}) => call('log', { ...options, level, message })])),
     output: (name, value) => call('output', { name, value }),
     setVar: (name, value) => call('set_var', { name, value }),
     secret: reference => call('secret', { reference }),

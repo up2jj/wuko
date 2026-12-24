@@ -15,6 +15,7 @@ import (
 
 	"github.com/up2jj/wuko/helper"
 	"github.com/up2jj/wuko/internal/yamlstrict"
+	"github.com/up2jj/wuko/logging"
 	"github.com/up2jj/wuko/process"
 	"github.com/up2jj/wuko/provider"
 	"github.com/up2jj/wuko/useroutput"
@@ -52,6 +53,7 @@ type DataTemplateRenderer interface {
 }
 
 type Request struct {
+	Logger logging.Logger
 	// UI delivers explicit messages in the reporting stream's order.
 	UI func(useroutput.Message)
 	// Redact masks known workflow secrets before writing to an external log.
@@ -699,6 +701,9 @@ func (r *Registry) BuildContext(ctx context.Context, name string, raw map[string
 		return nil, fmt.Errorf("unknown step type %q", name)
 	}
 	definition, ok := r.definitions[name]
+	if !ok && name == "syslog" {
+		return nil, fmt.Errorf("step syslog was removed; use type log and logging.handlers with type syslog")
+	}
 	if !ok {
 		if r.resolver != nil {
 			return r.resolver(ctx, name, raw)

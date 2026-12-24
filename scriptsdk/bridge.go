@@ -127,6 +127,7 @@ func Open(ctx context.Context, request step.Request, args map[string]any) (*Brid
 	// Retain only the capabilities callbacks use, so the bridge does not keep the
 	// request's state copies alive alongside the frozen snapshot.
 	host := step.Request{
+		Logger: request.Logger,
 		StepID: request.StepID, OperationID: request.OperationID, Secret: request.Secret,
 		Helpers: request.Helpers.Clone(), TemplateRenderer: request.TemplateRenderer,
 		InlineWorkflows: request.InlineWorkflows,

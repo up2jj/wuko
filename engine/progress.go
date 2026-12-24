@@ -208,9 +208,11 @@ func report(options Options, event ProgressEvent) {
 			options.runtime.coordination.reportMu.Lock()
 			defer options.runtime.coordination.reportMu.Unlock()
 		}
+		logProgress(options.logs, event)
 		options.Progress(event)
 		return
 	}
+	logProgress(options.logs, event)
 	reportLegacy(options, event)
 }
 

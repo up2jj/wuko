@@ -1,4 +1,4 @@
-package syslog
+package log
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/up2jj/wuko/step"
 )
 
-func TestSyslogValidation(t *testing.T) {
+func TestLogValidation(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []map[string]any{
 		{}, {"message": " "}, {"message": 42}, {"message": "ok", "tag": "bad\ntag"},
@@ -21,10 +21,10 @@ func TestSyslogValidation(t *testing.T) {
 		}
 	}
 	deferred := step.DeferredValue{}
-	steptest.Build(t, New, map[string]any{"message": deferred, "tag": deferred, "facility": deferred, "level": deferred})
+	steptest.Build(t, New, map[string]any{"message": deferred, "level": deferred})
 }
 
-func TestSyslogCanceled(t *testing.T) {
+func TestLogCanceled(t *testing.T) {
 	t.Parallel()
 	runner := steptest.Build(t, New, map[string]any{"message": "test"})
 	ctx, cancel := context.WithCancel(t.Context())

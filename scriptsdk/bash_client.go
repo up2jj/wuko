@@ -34,7 +34,7 @@ func runBashCall(args []string, out io.Writer, request func(string, any) (json.R
 		return err
 	}
 	operation := args[0]
-	if operation == "output" || operation == "output-json" || operation == "set-var" || operation == "set-var-json" {
+	if operation == "log" || operation == "output" || operation == "output-json" || operation == "set-var" || operation == "set-var-json" {
 		return nil
 	}
 	if operation == "get" || operation == "get-json" {
@@ -76,6 +76,31 @@ func bashCall(args []string) (string, any, error) {
 		return "", nil, fmt.Errorf("usage: %s", usage)
 	}
 	switch operation {
+	case "log":
+		const usage = "wuko_log LEVEL MESSAGE [--handler NAME]... [--attrs JSON_OBJECT]"
+		if len(values) < 2 || len(values)%2 != 0 {
+			return invalid(usage)
+		}
+		params := map[string]any{"level": values[0], "message": values[1]}
+		var names []string
+		for i := 2; i < len(values); i += 2 {
+			switch values[i] {
+			case "--handler":
+				names = append(names, values[i+1])
+			case "--attrs":
+				obj := json.RawMessage(values[i+1])
+				if !json.Valid(obj) || !strings.HasPrefix(strings.TrimSpace(string(obj)), "{") {
+					return invalid(usage)
+				}
+				params["attrs"] = obj
+			default:
+				return invalid(usage)
+			}
+		}
+		if len(names) > 0 {
+			params["handlers"] = names
+		}
+		return "log", params, nil
 	case "output", "output-json", "set-var", "set-var-json":
 		if len(values) != 2 {
 			return invalid("wuko_" + strings.ReplaceAll(operation, "-", "_") + " NAME VALUE")

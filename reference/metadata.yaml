@@ -461,17 +461,14 @@ shell:
     - "Choose command with args, script with optional shell and args, or argv with exactly one expr. argv is mutually exclusive with command, script, shell, and args. Use process for long-lived background work."
   defaults: {}
   choices: {}
-syslog:
+log:
   required: [message]
   rules:
-    - "Sends one message to the local Unix syslog socket. A delivery error fails the step."
+    - "Writes a structured message to matching logging.handlers. Optional handlers selects names without bypassing filters."
   defaults:
-    tag: wuko
-    facility: user
     level: info
   choices:
     level: [emerg, alert, crit, err, error, warning, warn, notice, info, debug]
-    facility: [kern, user, mail, daemon, auth, syslog, lpr, news, uucp, cron, authpriv, ftp, local0, local1, local2, local3, local4, local5, local6, local7]
 tcp_probe:
   required:
     - "hosts"

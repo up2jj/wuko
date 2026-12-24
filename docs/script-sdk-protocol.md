@@ -72,6 +72,7 @@ concurrently and queues the rest until a slot frees or the bridge closes.
 | `helper` | `{"name": string, "args": JSON[]}` | Helper value |
 | `secret` | `{"reference": string}` | Secret string |
 | `render` | `{"template": string, "extra": object}` | Rendered string |
+| `log` | `{"message": string, "level"?: string, "handlers"?: string[], "attrs"?: object}` | null |
 | `step` | `{"type": string, "config": object}` | Step output object |
 | `run_workflow` | `{"name": string, "target": string, "vars": object}` | Workflow output object |
 
@@ -80,7 +81,9 @@ Output and variable names must be non-empty. Null values are valid and differ fr
 signed and unsigned 64-bit integers and finite floating-point numbers. Clients must enforce their
 language's narrower limits where necessary, using strings for integers outside those limits.
 
-Writes are staged for the owning shell attempt. Child steps and workflows execute against isolated
+[Log writes](logging.md) are immediate and carry the calling step identity. The optional level defaults to `info`.
+
+Output and variable writes are staged for the owning shell attempt. Child steps and workflows execute against isolated
 state, return only outputs, and complete their lifecycle before responding. The host cancels calls
 when their HTTP request disconnects or the attempt ends. Adapters must await responses before
 exiting. The bridge is removed after process completion, failure, or cancellation; clients must

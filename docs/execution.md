@@ -1327,44 +1327,12 @@ identity. Correlation IDs are not added to workflow templates or step environmen
 reporter exports the invocation ID directly and includes the root run ID in `wuko_report` when one
 was created.
 
-### Syslog reporter
+### Logging workflow events
 
-Use `reporter: syslog` to send progress to the host system log with tag `wuko` and facility
-`user`. To route the entries separately, set a custom tag and facility on the root workflow.
-
-```yaml
-reporter:
-  type: syslog
-  tag: wuko-backup
-  facility: local0
-  hide_skipped: true
-```
-
-Select both reporters to keep terminal progress. On Linux with systemd-journald, filter
-the default tag with `journalctl`.
-
-```sh
-wuko run --file examples/syslog.yaml --reporter plain --reporter syslog
-journalctl -t wuko -n 20
-```
-
-The reporter logs workflow and step starts and finishes, including nested runs, skipped
-steps and scheduled retries. It also logs background jobs and `observe` sources that fail
-after their step has started, as `background_finished` and `background_source_failed`. A
-scheduled occurrence that fails before its workflow starts, such as after an invalid edit,
-is logged as `schedule_failed`. Records include the event, workflow, status, invocation and
-run IDs, sequence and depth. Step records identify the step and its occurrence. Finish
-records include elapsed milliseconds. Workflow summaries include success, failure, skip
-and retry counts. Normal events use `info`, retries and cancellations use `warning`, and
-failures and timeouts use `err`. The reporter respects `quiet` and `hide_skipped`.
-
-Commands, output, error text, diagnostics and UI messages stay out of automatic entries.
-Use the [`syslog` step](steps-system.md#syslog) for custom messages, supported tags and
-facilities, and socket configuration. Wuko uses the local syslog interface shared by
-journald and rsyslog. Routing depends on the host. Dry runs send no records.
-A delivery error leaves workflow execution running and fails the command at reporter
-finalization. If the system log stops accepting records for one second, the reporter drops
-records for 30 seconds before trying again, so a stalled daemon does not hold up every step.
+Use [logging handlers](logging.md) with `sources: [reporter]` for lifecycle metadata.
+This works with every reporter, including quiet mode. For example,
+`wuko run check --log system.type=syslog --log system.sources=reporter` enables local syslog.
+The [example workflow](../examples/syslog.yaml) also writes an explicit message.
 
 ## Splitting a workflow across files
 

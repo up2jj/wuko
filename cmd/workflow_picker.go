@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/up2jj/wuko/keyvalue"
+	"github.com/up2jj/wuko/logging"
 	"github.com/up2jj/wuko/tui"
 	"github.com/up2jj/wuko/workflow"
 )
@@ -324,7 +325,16 @@ func resetWorkflowPickerPlugins(ctx context.Context, deps dependencies, runErr e
 	}
 	resetCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return deps.plugins.Reset(resetCtx, pluginStopReason(runErr))
+	scope := logging.FromContext(ctx)
+	if scope == nil {
+		return deps.plugins.Reset(resetCtx, pluginStopReason(runErr))
+	}
+	closeErr := scope.Close(resetCtx)
+	resetErr := deps.plugins.Reset(resetCtx, pluginStopReason(runErr))
+	if err := errors.Join(closeErr, resetErr); err != nil {
+		return err
+	}
+	return scope.Reopen(resetCtx)
 }
 
 func workflowPickerPath(path string) string {

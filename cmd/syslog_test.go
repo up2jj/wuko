@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/up2jj/wuko/internal/steptest"
-	"github.com/up2jj/wuko/step"
-	"github.com/up2jj/wuko/steps/syslog"
+	"github.com/up2jj/wuko/logging"
 )
 
 // Keep the address short even when the OS temp directory nearly fills sockaddr_un.
@@ -49,38 +47,44 @@ func TestSyslogWorkflow(t *testing.T) {
 	read := syslogReceiver(t)
 	_, stderr, err := runOutputWorkflow(t, `version: 1
 name: backup
-reporter: {type: syslog, tag: scheduler, facility: local0, hide_skipped: true}
+logging:
+  handlers:
+    scheduler: {type: syslog, tag: scheduler, facility: local0, sources: [reporter]}
+    storage: {type: syslog, tag: storage, facility: local7}
 steps:
   - {id: skipped, type: assert, if: 'false', with: {expr: 'true', message: ok}}
   - {id: note, type: print, with: {message: private-data}}
   - id: save
-    type: syslog
+    type: log
     with:
       message: "{{ .workflow.name }}\nready"
-      tag: storage
-      facility: local7
+      handlers: [storage]
       level: notice
   - {id: check, type: assert, quiet: true, with: {expr: 'false', message: private-data}}
 `)
 	if err == nil || !strings.Contains(stderr, "private-data") {
 		t.Fatalf("stderr=%q err=%v", stderr, err)
 	}
-	read("134", "scheduler[", "event=workflow_started", `workflow="backup"`, "invocation_id=inv_", "run_id=run_")
-	read("134", "event=step_started", `step="save"`, "step_run_id=step_")
+	read("134", "scheduler[", "event=workflow_started", "workflow=backup", "invocation_id=inv_", "run_id=run_")
+	read("134", "event=step_finished", "step_id=skipped")
+	read("134", "event=step_started", "step_id=note")
+	read("134", "event=step_finished", "step_id=note")
+	read("134", "event=step_started", "step_id=save", "step_run_id=step_")
 	read("189", "storage[", "]: backup ready")
 	read("134", "event=step_finished", "status=succeeded", "duration_ms=")
-	read("131", "event=step_finished", `step="check"`, "status=failed")
+	read("134", "event=step_started", "step_id=check")
+	read("131", "event=step_finished", "step_id=check", "status=failed")
 	read("131", "event=workflow_finished", "status=failed", "failed=1", "skipped=1")
 	// The next record must be from the next invocation, not a duplicate failure.
 	_, stderr, err = runOutputWorkflow(t, `version: 1
 name: next
 steps:
-  - {id: log, type: syslog, with: {message: {expr: 'workflow.name + " done"'}}}
-`, "--reporter", "plain", "--reporter", "syslog", "--reporter", "syslog")
+  - {id: log, type: log, with: {message: {expr: 'workflow.name + " done"'}}}
+`, "--reporter", "plain", "--log", "system.type=syslog", "--log", "system.sources=step,reporter")
 	if err != nil || !strings.Contains(stderr, "Workflow next succeeded") {
 		t.Fatalf("stderr=%q err=%v", stderr, err)
 	}
-	read("14", "wuko[", "event=workflow_started", `workflow="next"`)
+	read("14", "wuko[", "event=workflow_started", "workflow=next")
 	read("14", "event=step_started")
 	read("14", "wuko[", "]: next done")
 	read("14", "event=step_finished")
@@ -89,10 +93,12 @@ steps:
 
 func TestSyslogRedactsMessages(t *testing.T) {
 	read := syslogReceiver(t)
-	runner := steptest.Build(t, syslog.New, map[string]any{"message": "token=private-data", "level": "error"})
-	_, err := runner.Run(t.Context(), step.Request{Redact: func(text string) string {
-		return strings.ReplaceAll(text, "private-data", "<redacted>")
-	}})
+	scope, err := logging.New(t.Context(), logging.Config{Handlers: map[string]map[string]any{"system": {"type": "syslog"}}}, logging.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := logging.Logger{Scope: scope, Redact: func(text string) string { return strings.ReplaceAll(text, "private-data", "<redacted>") }}
+	err = logger.Write(t.Context(), logging.Entry{Level: "error", Message: "token=private-data", Attrs: map[string]any{"nested": []any{"private-data"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +109,9 @@ func TestSyslogRetry(t *testing.T) {
 	read := syslogReceiver(t)
 	_, _, err := runOutputWorkflow(t, `version: 1
 name: retry
-reporter: syslog
+logging:
+  handlers:
+    system: {type: syslog, sources: [reporter]}
 steps:
   - id: try_again
     attempt:
@@ -116,19 +124,19 @@ steps:
 		t.Fatal("expected assertion failure")
 	}
 	read("14", "event=workflow_started")
-	read("14", "event=step_started", `step="try_again"`)
-	read("14", "event=step_started", `step="check"`)
+	read("14", "event=step_started", "step_id=try_again")
+	read("14", "event=step_started", "step_id=check")
 	read("11", "event=step_finished", "status=failed")
 	read("12", "event=retry_scheduled", "attempt=2", "max_attempts=2")
-	read("14", "event=step_started", `step="check"`)
+	read("14", "event=step_started", "step_id=check")
 	read("11", "event=step_finished", "status=failed")
-	read("11", "event=step_finished", `step="try_again"`)
+	read("11", "event=step_finished", "step_id=try_again")
 	read("11", "event=workflow_finished", "retries=1")
 }
 
 func TestSyslogPreflightFailure(t *testing.T) {
 	read := syslogReceiver(t)
-	_, _, err := runOutputWorkflow(t, "invalid: private-data", "--reporter", "syslog")
+	_, _, err := runOutputWorkflow(t, "invalid: private-data", "--log", "system.type=syslog", "--log", "system.sources=reporter")
 	if err == nil {
 		t.Fatal("expected loading to fail")
 	}
@@ -140,7 +148,9 @@ func TestSyslogUnavailable(t *testing.T) {
 	t.Setenv("WUKO_SYSLOG_SOCKET", "./nonexistent/socket")
 	const source = `version: 1
 name: example
-reporter: syslog
+logging:
+  handlers:
+    system: {type: syslog, sources: [reporter]}
 steps:
   - {id: check, type: assert, with: {expr: 'true', message: ok}}
 `
@@ -150,7 +160,7 @@ steps:
 	if _, _, err := runOutputWorkflow(t, source, "--reporter", "plain"); err != nil {
 		t.Fatalf("CLI override: %v", err)
 	}
-	_, stderr, err := runOutputWorkflow(t, source, "--reporter", "plain", "--reporter", "syslog")
+	_, stderr, err := runOutputWorkflow(t, source, "--reporter", "plain", "--log", "system.on_error=fail")
 	if err == nil || !strings.Contains(err.Error(), "syslog") || !strings.Contains(stderr, "Workflow example succeeded") {
 		t.Fatalf("stderr=%q err=%v", stderr, err)
 	}
@@ -161,5 +171,19 @@ steps:
 `)
 	if err == nil || !strings.Contains(err.Error(), "syslog") || strings.Contains(err.Error(), "private-data") {
 		t.Fatalf("step error=%v", err)
+	}
+}
+
+func TestSyslogAllPriorities(t *testing.T) {
+	read := syslogReceiver(t)
+	s, err := logging.New(t.Context(), logging.Config{Handlers: map[string]map[string]any{"system": {"type": "syslog", "level": "debug"}}}, logging.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, level := range []string{"emerg", "alert", "crit", "error", "warn", "notice", "info", "debug", "err", "warning"} {
+		if err := (logging.Logger{Scope: s}).Write(t.Context(), logging.Entry{Level: level, Message: "message"}); err != nil {
+			t.Fatal(err)
+		}
+		read([]string{"8", "9", "10", "11", "12", "13", "14", "15", "11", "12"}[i], "message")
 	}
 }

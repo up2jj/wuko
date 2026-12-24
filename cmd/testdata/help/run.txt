@@ -30,7 +30,7 @@ Flags:
       --pick                             select a workflow from a GitHub repository or tree
       --report-json string               write the final execution report as JSON to a path, or - for stdout
       --report-json-include stringSlice  add redacted values to the JSON report (outputs for step outputs, vars for final variables; comma-separated)
-      --reporter stringArray             select a run reporter (plain or quiet or github or multiplexer or syslog; repeatable; overrides workflow reporter; defaults to plain)
+      --reporter stringArray             select a run reporter (plain or quiet or github or multiplexer; repeatable; overrides workflow reporter; defaults to plain)
       --var stringArray                  set a workflow variable (key=value; repeatable)
       --var-file stringArray             import workflow variables from a JSON or TOML file (repeatable)
       --yes                              answer every tui_confirm prompt with true
@@ -40,6 +40,7 @@ Global Flags:
       --debug                   trace workflow loading, validation, and execution to stderr (may expose non-secret configuration)
       --env-loader stringArray  load the invocation environment with auto, none, mise, asdf, or direnv (repeatable)
       --frozen-lockfile         require existing local plugin pins without modifying wuko.lock
+      --log stringArray         configure a log handler (NAME.FIELD=VALUE; repeatable)
       --no-config               ignore CLI configuration, including the default workflow
 
 Behavior:

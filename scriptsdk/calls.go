@@ -10,6 +10,7 @@ import (
 
 	"github.com/expr-lang/expr"
 	wukoexpr "github.com/up2jj/wuko/expression"
+	"github.com/up2jj/wuko/logging"
 	"github.com/up2jj/wuko/step"
 	"github.com/up2jj/wuko/workflow"
 )
@@ -125,6 +126,12 @@ func (b *Bridge) dispatch(ctx context.Context, method string, raw json.RawMessag
 			return nil, fmt.Errorf("extra template data is unavailable")
 		}
 		return b.request.TemplateRenderer.RenderContent(params.Template)
+	case "log":
+		var entry logging.Entry
+		if err := decode(raw, &entry); err != nil {
+			return nil, fmt.Errorf("decoding log: %w", err)
+		}
+		return nil, b.request.Logger.Write(ctx, entry)
 	case "step":
 		var params struct {
 			Type   string         `json:"type"`

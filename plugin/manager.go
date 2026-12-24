@@ -66,6 +66,9 @@ type loadState struct {
 }
 
 type initializeResult struct {
+	LogHandlers []struct {
+		Type string `json:"type"`
+	} `json:"log_handlers,omitempty"`
 	Protocol  string                `json:"protocol"`
 	Namespace string                `json:"namespace"`
 	Lifecycle bool                  `json:"lifecycle,omitempty"`
@@ -589,7 +592,7 @@ func launchInitialized(ctx context.Context, path, namespace, protocol, hostVersi
 	// offered.
 	negotiating := protocol == ""
 	if negotiating {
-		protocols = []string{ProtocolV4, ProtocolV3, ProtocolV2, ProtocolV1}
+		protocols = []string{ProtocolV5, ProtocolV4, ProtocolV3, ProtocolV2, ProtocolV1}
 	}
 	var attempts []error
 	for _, candidate := range protocols {
@@ -632,12 +635,12 @@ func validateInitializeDeclarations(namespace, protocol string, initialized init
 		if protocol == ProtocolV1 && (item.Service || len(item.HostCallbacks) != 0) {
 			return fmt.Errorf("plugin %q declares v2 step capabilities with protocol v1", namespace)
 		}
-		if protocol != ProtocolV4 && item.Executor {
+		if !supportsV4(protocol) && item.Executor {
 			return fmt.Errorf("plugin %q declares v4 step capabilities with protocol %s", namespace, protocol)
 		}
 		seenCallbacks := make(map[string]bool)
 		for _, callback := range item.HostCallbacks {
-			known := callback == "host.template.validate" || callback == "host.template.render" || callback == "host.function.call" || callback == hostEventEmit || (callback == hostTerminalAcquire && protocol == ProtocolV4)
+			known := callback == "host.template.validate" || callback == "host.template.render" || callback == "host.function.call" || callback == hostEventEmit || (callback == hostTerminalAcquire && supportsV4(protocol))
 			if seenCallbacks[callback] || !known {
 				return fmt.Errorf("plugin %q has invalid or duplicate host callback %q", namespace, callback)
 			}
@@ -654,10 +657,16 @@ func validateInitializeDeclarations(namespace, protocol string, initialized init
 		if seen[item.Type] || !validDeclarationType(namespace, item.Type) {
 			return fmt.Errorf("plugin %q has invalid or duplicate declaration %q", namespace, item.Type)
 		}
-		if protocol != ProtocolV4 && (item.FileSystem || item.Stdin || item.TTY) {
+		if !supportsV4(protocol) && (item.FileSystem || item.Stdin || item.TTY) {
 			return fmt.Errorf("plugin %q declares v4 executor capabilities with protocol %s", namespace, protocol)
 		}
 		seen[item.Type] = true
+	}
+	for _, h := range initialized.LogHandlers {
+		if protocol != ProtocolV5 || !validDeclarationType(namespace, h.Type) || seen[h.Type] {
+			return fmt.Errorf("plugin %q has invalid or duplicate log handler %q for %s", namespace, h.Type, protocol)
+		}
+		seen[h.Type] = true
 	}
 	seenHelpers := make(map[string]bool)
 	reservedHelpers := luastep.BuiltinHelperNames()
@@ -1043,7 +1052,7 @@ func stepContext(r step.Request, protocol string) map[string]any {
 		result["bindings"] = r.Bindings
 		result["providers"] = r.Providers.Values
 		result["helpers"] = r.Helpers.Names()
-		if protocol == ProtocolV4 {
+		if supportsV4(protocol) {
 			result["interactive"] = r.Interactive
 		}
 		if r.PreviousAttempt != nil {
@@ -1247,7 +1256,7 @@ func (p *pluginExecutor) Open(ctx context.Context, r executor.Request) (executor
 }
 func executorContext(r executor.Request, protocol string) map[string]any {
 	context := map[string]any{"workflow_name": r.WorkflowName, "run_dir": r.RunDir, "env": r.Env}
-	if protocol == ProtocolV4 {
+	if supportsV4(protocol) {
 		context["workflow_dir"] = r.WorkflowDir
 	}
 	return context

@@ -34,15 +34,21 @@ type StepRequest struct {
 	Result    sdk.Result
 }
 
+// LogHandlerDeclaration is a v5 destination advertised by the plugin.
+type LogHandlerDeclaration struct {
+	Type string `json:"type"`
+}
+
 // Initialization is the typed result of the initialize handshake performed by Start.
 type Initialization struct {
-	Protocol  string                `json:"protocol"`
-	Namespace string                `json:"namespace"`
-	Lifecycle bool                  `json:"lifecycle,omitempty"`
-	Steps     []StepDeclaration     `json:"steps"`
-	Executors []ExecutorDeclaration `json:"executors"`
-	Helpers   []HelperDeclaration   `json:"helpers,omitempty"`
-	Actions   []string              `json:"actions,omitempty"`
+	LogHandlers []LogHandlerDeclaration `json:"log_handlers,omitempty"`
+	Protocol    string                  `json:"protocol"`
+	Namespace   string                  `json:"namespace"`
+	Lifecycle   bool                    `json:"lifecycle,omitempty"`
+	Steps       []StepDeclaration       `json:"steps"`
+	Executors   []ExecutorDeclaration   `json:"executors"`
+	Helpers     []HelperDeclaration     `json:"helpers,omitempty"`
+	Actions     []string                `json:"actions,omitempty"`
 }
 
 // StepDeclaration describes a step advertised during initialization.

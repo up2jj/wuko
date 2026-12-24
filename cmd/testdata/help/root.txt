@@ -41,6 +41,7 @@ Flags:
       --env-loader stringArray  load the invocation environment with auto, none, mise, asdf, or direnv (repeatable)
       --frozen-lockfile         require existing local plugin pins without modifying wuko.lock
   -h, --help                    help for wuko
+      --log stringArray         configure a log handler (NAME.FIELD=VALUE; repeatable)
       --no-config               ignore CLI configuration, including the default workflow
   -v, --version                 version for wuko
 

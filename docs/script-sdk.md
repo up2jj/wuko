@@ -5,6 +5,25 @@ Set `shell.with.sdk: node` to inject `globalThis.wuko` into Node.js scripts, or
 and supplies them offline. The selected runtime must already be available; no SDK package,
 global module, or project modification is needed.
 
+## Logging
+
+Use [logging handlers](logging.md) in the current workflow. The following calls
+target the configured `audit` handler and retain the calling shell step's identity.
+
+```js
+await wuko.log.warn("Slow response", {handlers: ["audit"], attrs: {latency_ms: 250}})
+```
+
+```bash
+wuko_log warn "Slow response" --handler audit --attrs '{"latency_ms":250}'
+```
+
+Node exposes `debug`, `info`, `notice`, `warn`, `error`, `crit`, `alert` and `emerg`.
+Pass the same names as the first argument in Bash. Repeat `--handler` for several
+names or omit selection to use all matching handlers. Required delivery failures
+reject the promise or return a nonzero shell status. Writes happen immediately,
+including in attempts that later fail.
+
 ## Node SDK
 
 Node.js 22+ must already be available; no npm installation is needed.

@@ -17,11 +17,12 @@ const (
 	ProtocolV2 = "wuko.plugin/v2"
 	ProtocolV3 = "wuko.plugin/v3"
 	ProtocolV4 = "wuko.plugin/v4"
+	ProtocolV5 = "wuko.plugin/v5"
 
 	// Protocol is the newest protocol emitted by plugin init. Older protocols remain
 	// supported for installed and development plugins, but new scaffolds always move
 	// forward with the host's latest contract.
-	Protocol = ProtocolV4
+	Protocol = ProtocolV5
 )
 
 type Manifest struct {
@@ -84,13 +85,15 @@ func ParseManifest(data []byte) (Manifest, error) {
 }
 
 func supportedProtocol(protocol string) bool {
-	return protocol == ProtocolV1 || protocol == ProtocolV2 || protocol == ProtocolV3 || protocol == ProtocolV4
+	return protocol == ProtocolV1 || protocol == ProtocolV2 || protocol == ProtocolV3 || supportsV4(protocol)
 }
+
+func supportsV4(protocol string) bool { return protocol == ProtocolV4 || protocol == ProtocolV5 }
 
 // supportsActions reports whether a protocol lets a plugin advertise static composite actions,
 // which v3 introduced and every later protocol keeps.
 func supportsActions(protocol string) bool {
-	return protocol == ProtocolV3 || protocol == ProtocolV4
+	return protocol == ProtocolV3 || supportsV4(protocol)
 }
 
 func (manifest Manifest) CurrentArtifact() (Artifact, error) {

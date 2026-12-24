@@ -16,6 +16,8 @@ export interface WukoSDK {
   readonly run: Readonly<{ dir: string; environment_loaders: readonly string[]; os: string; arch: string; interactive: boolean }>;
   readonly attempt: Readonly<{ number: number; max_attempts: number; operation_id: string }>;
   readonly helpers: Readonly<Record<string, (...args: JSONValue[]) => Promise<JSONValue>>>;
+  readonly log: Readonly<Record<"debug" | "info" | "notice" | "warn" | "error" | "crit" | "alert" | "emerg",
+    (message: string, options?: { handlers?: string[]; attrs?: JSONObject }) => Promise<null>>>;
   output(name: string, value: JSONValue): Promise<null>;
   setVar(name: string, value: JSONValue): Promise<null>;
   secret(reference: string): Promise<string>;

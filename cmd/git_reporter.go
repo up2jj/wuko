@@ -65,7 +65,7 @@ func (err gitHookRunError) Unwrap() error { return err.cause }
 func newGitHookReporter(command *cobra.Command, deps dependencies, runDir, hookName, workflowName string) *gitHookReporter {
 	return &gitHookReporter{
 		hookName: hookName, workflowName: workflowName, runDir: runDir,
-		diagnostics: diagnosticsFor(command, deps, runDir),
+		diagnostics: debugFor(command, deps, runDir),
 		output:      command.ErrOrStderr(),
 	}
 }

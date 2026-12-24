@@ -260,6 +260,7 @@ func (r *runtime) module(state *glua.LState) (*glua.LTable, error) {
 	env := state.NewTable()
 	state.SetFuncs(env, map[string]glua.LGFunction{"get": r.envGet, "all": r.envAll})
 	module.RawSetString("env", env)
+	module.RawSetString("log", r.logModule(state))
 	jsonModule := state.NewTable()
 	state.SetFuncs(jsonModule, map[string]glua.LGFunction{"encode": r.jsonEncode, "decode": r.jsonDecode})
 	module.RawSetString("json", jsonModule)

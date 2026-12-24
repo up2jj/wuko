@@ -163,6 +163,7 @@ func (invocation WorkflowInvocation) EngineOptions(dependencies map[string]map[s
 		environment = prepared.workflowEnvironment
 	}
 	child := Options{
+		logs:                parent.logs,
 		InvocationID:        parent.InvocationID,
 		quietOverride:       parent.quietOverride,
 		quiet:               parent.quiet,

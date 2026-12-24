@@ -56,6 +56,7 @@ func (e *Engine) validateAction(ctx context.Context, definition *workflow.Defini
 	inner.InheritHelpers(definition)
 	inner.InheritPluginResolution(definition)
 	return e.Validate(ctx, inner, Options{
+		logs:          options.logs,
 		InvocationID:  options.InvocationID,
 		quietOverride: options.quietOverride, quiet: options.quiet,
 		initialChecks: state.Checks,
@@ -94,6 +95,7 @@ func (e *Engine) prepareActionExecutor(definition *workflow.Definition, workflow
 	inner.InheritPluginResolution(definition)
 	execute := func(ctx context.Context, request step.Request) (step.Result, error) {
 		innerState, err := e.Run(ctx, inner, Options{
+			logs:          options.logs,
 			InvocationID:  options.InvocationID,
 			quietOverride: options.quietOverride, quiet: options.quiet,
 			initialChecks: state.Checks,

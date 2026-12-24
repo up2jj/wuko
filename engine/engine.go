@@ -14,6 +14,8 @@ import (
 	"github.com/up2jj/wuko/diagnostic"
 	"github.com/up2jj/wuko/executor"
 	storepkg "github.com/up2jj/wuko/keyvalue"
+	"github.com/up2jj/wuko/logging"
+	"github.com/up2jj/wuko/plugin/sdk"
 	"github.com/up2jj/wuko/process"
 	"github.com/up2jj/wuko/provider"
 	"github.com/up2jj/wuko/secret"
@@ -55,6 +57,7 @@ func WithWorkflowInvoker(invoker WorkflowInvoker) Option {
 }
 
 type Options struct {
+	logs *logging.Scope
 	// CaptureValues attaches a redacted snapshot of step outputs and variables to the
 	// selected workflow's WorkflowFinished event. It is off by default because it copies state.
 	CaptureValues bool
@@ -234,6 +237,17 @@ func (e *Engine) run(ctx context.Context, definition *workflow.Definition, optio
 	}
 	ctx = definition.PluginContext(ctx)
 	options.secretSession = definition.SecretSession()
+	ownsLogs := options.logs == nil && logging.FromContext(ctx) == nil
+	if err := options.configureLogs(ctx, definition); err != nil {
+		return nil, err
+	}
+	if ownsLogs {
+		defer func() {
+			if err := options.logs.Close(context.WithoutCancel(ctx)); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}()
+	}
 	if session := definition.SecretSession(); session != nil {
 		defer func() { runErr = session.RedactError(runErr) }()
 	}
@@ -1003,6 +1017,7 @@ func (e *Engine) makeRequest(ctx context.Context, definition *workflow.Definitio
 		}
 	}
 	return step.Request{
+		Logger: logging.Logger{Scope: options.logs, Redact: redact, Identity: sdk.LogRecord{WorkflowName: definition.Name, StepID: stepID, InvocationID: string(options.InvocationID), RunID: string(options.runID), StepRunID: string(options.stepRunID)}},
 		UI: func(message useroutput.Message) {
 			report(options, ProgressEvent{Kind: MessagePrinted, Time: time.Now(), WorkflowName: definition.Name, StepID: stepID, Depth: options.depth, Message: message})
 		},

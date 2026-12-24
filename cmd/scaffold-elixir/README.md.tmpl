@@ -1,6 +1,21 @@
 # wuko-plugin-{{NS}}
 
-An Elixir Wuko plugin targeting `{{PROTOCOL}}`. It includes one example step, `{{NS}}.uppercase`.
+An Elixir Wuko plugin targeting `{{PROTOCOL}}`. It includes the step `{{NS}}.uppercase` and a JSON Lines log handler.
+After locking the bundle, use this configuration in a workflow or in `wuko.yml`.
+
+```yaml
+plugins:
+  {{NS}}: {source: ./plugin.json}
+logging:
+  handlers:
+    audit:
+      type: {{NS}}.collector
+      sources: [step, reporter]
+      with: {path: events.jsonl}
+```
+
+Each append runs in a monitored worker. The protocol loop can answer step requests
+and cancellation notifications while a write is pending. Cancellation cannot undo an append.
 
 ```sh
 mix deps.get

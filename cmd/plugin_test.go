@@ -74,21 +74,41 @@ func goCommand(t *testing.T, directory string, args ...string) *exec.Cmd {
 }
 
 func runCommandPluginHelper() {
+	var sink *os.File
 	scanner := bufio.NewScanner(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	for scanner.Scan() {
 		var request struct {
 			ID     string `json:"id"`
 			Method string `json:"method"`
+			Params struct {
+				With   struct{ Path string }
+				Record json.RawMessage
+			}
 		}
 		if json.Unmarshal(scanner.Bytes(), &request) != nil || request.ID == "" {
 			continue
 		}
 		result := any(map[string]any{})
 		if request.Method == "initialize" {
-			result = map[string]any{"protocol": pluginpkg.Protocol, "namespace": "acme", "steps": []any{map[string]any{"type": "acme.uppercase"}}, "executors": []any{}, "helpers": []any{}}
+			result = map[string]any{"protocol": pluginpkg.Protocol, "namespace": "acme", "steps": []any{map[string]any{"type": "acme.uppercase"}}, "executors": []any{}, "helpers": []any{}, "log_handlers": []any{map[string]string{"type": "acme.collector"}}}
 		}
-		if request.Method == "step.run" {
+		switch request.Method {
+		case "log.open":
+			var err error
+			sink, err = os.OpenFile(request.Params.With.Path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				return
+			}
+			result = map[string]string{"session": "first"}
+		case "log.write":
+			if _, err := fmt.Fprintln(sink, string(request.Params.Record)); err != nil {
+				return
+			}
+		case "log.close":
+			fmt.Fprintln(sink, "closed")
+			sink.Close()
+		case "step.run":
 			result = map[string]any{"outputs": map[string]any{"value": "HELLO"}}
 		}
 		_ = encoder.Encode(map[string]any{"id": request.ID, "result": result})

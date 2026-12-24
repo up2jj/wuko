@@ -49,9 +49,6 @@ var runReporterCatalog = []runReporterDefinition{
 	{name: "multiplexer", new: func(command *cobra.Command, deps dependencies, _ string) (reporterpkg.Reporter, error) {
 		return newMultiplexerProgressReporter(command.ErrOrStderr(), deps.getenv), nil
 	}},
-	{name: "syslog", new: func(*cobra.Command, dependencies, string) (reporterpkg.Reporter, error) {
-		return &reporterpkg.Syslog{}, nil
-	}},
 }
 
 // runReporters adapts command completion into the safe public reporter outcome. It records the
@@ -241,7 +238,7 @@ type plainReporter struct {
 func newPlainReporter(command *cobra.Command, deps dependencies, runDir string) *plainReporter {
 	return &plainReporter{
 		progress:    tui.NewProgress(command.ErrOrStderr(), colorEnabled(command.ErrOrStderr())),
-		diagnostics: diagnosticsFor(command, deps, runDir),
+		diagnostics: debugFor(command, deps, runDir),
 	}
 }
 
@@ -297,11 +294,11 @@ func newRunReportersWithDefault(command *cobra.Command, deps dependencies, runDi
 	if now == nil {
 		now = time.Now
 	}
-	reporters.messages = reporterpkg.Funcs{ProgressFunc: func(event engine.ProgressEvent) {
+	reporters.messages = reporterpkg.Group{logObserver(command), reporterpkg.Funcs{ProgressFunc: func(event engine.ProgressEvent) {
 		if event.Kind == engine.MessagePrinted {
 			useroutput.Write(command.ErrOrStderr(), event.Message, colorEnabled(command.ErrOrStderr()))
 		}
-	}}
+	}}}
 	reporters.group, reporters.selection = group, selection
 	reporters.session = reporterpkg.NewSession("", append(reporterpkg.Group{reporters.messages}, group...)...)
 	reporters.now, reporters.started = now, now()
@@ -350,6 +347,9 @@ func (reporters *runReporters) build(names []string, fallback reporterpkg.Report
 }
 
 func unknownReporterError(name string) error {
+	if name == "syslog" {
+		return fmt.Errorf("reporter syslog was removed; use --log system.type=syslog --log system.sources=reporter")
+	}
 	return fmt.Errorf("unknown reporter %q; expected %s", name, strings.Join(runReporterNames(), " or "))
 }
 

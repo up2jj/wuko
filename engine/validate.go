@@ -30,6 +30,9 @@ func (e *Engine) Validate(ctx context.Context, definition *workflow.Definition, 
 	}
 	ctx = definition.PluginContext(ctx)
 	options.secretSession = definition.SecretSession()
+	if err := options.configureLogs(ctx, definition); err != nil {
+		return err
+	}
 	// Command preflight calls Validate outside Run, so it redacts its own
 	// result; Run's redaction of the same error is idempotent.
 	if session := definition.SecretSession(); session != nil {
