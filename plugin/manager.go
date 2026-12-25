@@ -1224,6 +1224,15 @@ type pluginExecutor struct {
 // engine requires before it lets file steps into the executor's scope.
 func (p *pluginExecutor) SupportsFileSystem() bool { return p.declaration.FileSystem }
 
+// ValidateStep rejects file inspection up front: the executor.fs.* methods cannot express it,
+// so the step would otherwise fail only after earlier steps had run.
+func (p *pluginExecutor) ValidateStep(stepType string, raw map[string]any) error {
+	if stepType == "file" && (raw["operation"] == "checksum" || raw["operation"] == "type") {
+		return fmt.Errorf("file operation %q is not supported by plugin executors", raw["operation"])
+	}
+	return nil
+}
+
 func (p *pluginExecutor) Validate(ctx context.Context, r executor.Request) error {
 	return p.plugin.client.call(ctx, "executor.validate", map[string]any{"type": p.name, "with": p.raw, "context": executorContext(r, p.plugin.protocol)}, &struct{}{}, nil)
 }
@@ -1274,6 +1283,7 @@ func (s *pluginSession) Close(ctx context.Context) error {
 }
 
 var _ executor.Provider = (*pluginExecutor)(nil)
+var _ executor.StepValidator = (*pluginExecutor)(nil)
 var _ process.CancelPolicy = (*pluginSession)(nil)
 
 func cloneWith(value map[string]any) (map[string]any, error) {

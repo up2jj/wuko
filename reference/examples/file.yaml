@@ -407,3 +407,42 @@
   expected: Applies ensure_block only to the example files in the invocation directory. Use an empty scratch directory.
   check: ""
   run: true
+- id: checksum
+  title: Verify the SHA-256 of a file
+  description: Verify the exact bytes before using a downloaded artifact.
+  workflow: |
+    version: 1
+    name: file-checksum
+    steps:
+      - id: verify
+        type: file
+        with:
+          operation: checksum
+          path: input.txt
+          expected: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  files:
+    input.txt: abc
+  prerequisites: []
+  expected: The checksum matches the three bytes in input.txt. Adding a newline fails verification.
+  check: ""
+  run: true
+- id: type
+  title: Compare a file signature with the filename extension
+  description: Handle a PDF header under a JPEG filename.
+  workflow: |
+    version: 1
+    name: file-type
+    steps:
+      - id: inspect
+        type: file
+        with: {operation: type, path: report.jpg}
+      - id: warn
+        if: steps.inspect.match == "mismatch"
+        type: print
+        with: {message: "Unexpected type {{ .steps.inspect.mime_type }}"}
+  files:
+    report.jpg: "%PDF-1.7\n"
+  prerequisites: []
+  expected: The comparison returns mismatch and the workflow prints the detected application/pdf type.
+  check: ""
+  run: true

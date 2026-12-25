@@ -1341,6 +1341,12 @@ Read a file or copy a directory:
     recursive: true
 ```
 
+Use `operation: checksum` to compute a SHA-256 digest or verify it against `expected`.
+Use `operation: type` to compare a file signature with its extension. The `match` output
+is `match`, `mismatch`, or `unknown`. Both operations work locally, over SSH and in Docker.
+See [Checksum and type](filesystem-operations.md#checksum-and-type) for algorithms,
+symlink handling and transfer costs.
+
 Other operations are `move`, `remove`, `mkdir`, `list`, `stat`, `chmod`, `find`, `link`,
 `truncate`, `tail`, `disk_usage`, `atomic_swap`, `permissions`, `touch`, `append`, `ensure_line`,
 and `ensure_block`. See

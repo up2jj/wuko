@@ -10,6 +10,7 @@ workflows are trusted code, so paths are not confined to the run directory.
 - [Common rules](#common-rules)
 - [Quick reference](#quick-reference)
 - [Read](#read)
+- [Checksum and type](#checksum-and-type)
 - [Write](#write)
 - [Copy and move](#copy-and-move)
 - [Remove](#remove)
@@ -40,8 +41,8 @@ workflows are trusted code, so paths are not confined to the run directory.
   mutations may already have changed earlier entries when cancellation or another error occurs.
 - `replace` is explicit: `never` rejects any existing destination, `file` permits replacement of a
   non-directory entry, and `any` also permits removal of a directory tree.
-- Inside an [executor scope](executors.md#reading-and-writing-files), only `read`, `write`, `mkdir`,
-  and `stat` are available, and they act on the execution target rather than the host. The other
+- Inside an [executor scope](executors.md#reading-and-writing-files), the target can support `read`,
+  `write`, `mkdir`, `stat`, `checksum`, and `type`. The other
   operations rely on host semantics the session filesystem does not carry and are rejected during
   validation.
 
@@ -50,6 +51,8 @@ workflows are trusted code, so paths are not confined to the run directory.
 | Operation | Additional fields | Principal outputs |
 | --- | --- | --- |
 | `read` | none | `content`, `size` |
+| `checksum` | `algorithm`, `expected`, `follow_symlinks` | `algorithm`, `checksum`, `size` |
+| `type` | `follow_symlinks` | `mime_type`, `extension_mime_type`, `match`, `size` |
 | `write` | `content`, `overwrite`, `follow_symlinks`, `mode` | `size`, `mode`, `created` |
 | `copy` | `destination`, `overwrite` | `destination`, `size`, `mode` |
 | `move` | `destination`, `overwrite` | `destination`, `size`, `mode` |
@@ -86,6 +89,71 @@ reading but does not impose a size limit.
     operation: read
     path: dist/manifest.json
 ```
+
+## Checksum and type
+
+Use `checksum` to verify a downloaded file or record its digest. Use `type` to compare the
+first bytes with the filename extension. Both work locally, over SSH and in Docker. They require
+a regular file and return its full byte `size` and the resolved input `path`. Keep the file and
+its path stable throughout the operation.
+
+By default, a symbolic link in the final path component fails either operation.
+Set `follow_symlinks: true` to read the target in the same execution environment. A broken
+link, a loop, a directory, a FIFO or a device produces an error. The extension still comes
+from the requested path. For example, a link named `report.jpg` pointing to `report.pdf`
+can produce `mismatch` even though the checksum covers the PDF.
+
+### Checksum
+
+```yaml
+- id: verify
+  type: file
+  with:
+    operation: checksum
+    path: dist/release.tar.gz
+    expected: "{{ .vars.release_sha256 }}"
+```
+
+The default `algorithm` is `sha256`. Use `sha512` for SHA-512. The `sha1` and `md5` options
+support legacy checksums. The step hashes the exact bytes, including any final newline, and
+returns `algorithm` and the lowercase hexadecimal `checksum`. An empty file has a valid digest.
+
+Omit `expected` to compute the digest alone. When supplied, it must be a hexadecimal string
+of the correct length without whitespace or a prefix. Letter case is ignored. An empty value
+(including an empty rendered template), malformed digest or mismatch fails the step.
+
+SSH and Docker first try the target's checksum utility. If it is absent, Wuko streams the
+entire file across the connection and hashes it in chunks. See [executor behavior](executors.md#reading-and-writing-files).
+
+### Type
+
+```yaml
+- id: inspect
+  type: file
+  with: {operation: type, path: report.jpg, follow_symlinks: true}
+
+- id: warn
+  if: steps.inspect.match == "mismatch"
+  type: print
+  with:
+    message: "Expected {{ .steps.inspect.extension_mime_type }}, detected {{ .steps.inspect.mime_type }}"
+```
+
+`mime_type` is Go's `http.DetectContentType` result for at most 512 bytes.
+`extension_mime_type` uses the last extension and the same MIME table on the Wuko host as
+[`mimeTypeByExtension`](template-functions.md). An unrecognized extension gives an empty
+string. The `match` output ignores media type parameters such as `charset` and treats alternative
+names for one format, such as `application/gzip` and `application/x-gzip`, as equal.
+
+| Result | Meaning |
+| --- | --- |
+| `match` | Both types agree, for example a PNG signature in a `.png` file. |
+| `mismatch` | The types disagree, for example a PDF signature in a `.jpg` file. |
+| `unknown` | Evidence is inconclusive, for example an empty file, missing or unknown extension, generic binary data, JSON detected only as plain text, or a generic container such as ZIP in a `.jar` or XML in an `.svg` file. |
+
+All three results allow the workflow to continue. A signature is a hint and cannot establish
+that the whole file is valid. Try [the runnable example](../examples/file-inspection.yaml) and
+run it again with `--var content=changed` to see verification fail.
 
 ## Write
 
@@ -126,7 +194,7 @@ without replacing the link or target. Concurrent changes to the link chain are n
     follow_symlinks: true
 ```
 
-`follow_symlinks` defaults to `false` and is only available for `write`. Setting it to `true` on a
+For `write`, `follow_symlinks` defaults to `false`. Setting it to `true` on a
 non-local executor filesystem is an error before filesystem access; it never resolves remote
 paths on the host. Ordinary files and new destinations retain their usual write behavior, and
 the parent directory must already exist.

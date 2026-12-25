@@ -1,0 +1,39 @@
+version: 1
+name: file-inspection
+description: Detect the file type and verify a known SHA-256 before using the file
+vars:
+  content: abc
+  sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+steps:
+  - id: workspace
+    type: temp
+    with: {kind: directory}
+
+  - id: sample
+    type: file
+    with:
+      operation: write
+      path: "{{ .steps.workspace.path }}/sample.txt"
+      content: "{{ .vars.content }}"
+
+  - id: inspect
+    type: file
+    with: {operation: type, path: "{{ .steps.sample.path }}"}
+
+  - id: describe
+    if: steps.inspect.match == "match"
+    type: print
+    with:
+      message: "The extension agrees with {{ .steps.inspect.mime_type }}."
+
+  - id: verify
+    type: file
+    with:
+      operation: checksum
+      path: "{{ .steps.sample.path }}"
+      expected: "{{ .vars.sha256 }}"
+
+  - id: verified
+    type: print
+    with:
+      message: "Verified {{ .steps.verify.size }} bytes with {{ .steps.verify.algorithm }}."

@@ -352,6 +352,12 @@ func (s *session) Run(ctx context.Context, options process.Options) (process.Res
 	if err != nil {
 		return process.Result{}, err
 	}
+	return s.runCommand(ctx, options, env)
+}
+
+// Filesystem helpers use the same process-group supervision as user commands
+// but run with the SSH account's baseline environment.
+func (s *session) runCommand(ctx context.Context, options process.Options, env string) (process.Result, error) {
 	runDir := path.Join(s.remoteDir, rand.Text())
 	if _, err := s.script(ctx, `set -e; umask 077; mkdir -- "$1"; cat > "$1/env"`, []string{runDir}, process.Options{
 		Stdin: strings.NewReader(env), StdoutPolicy: process.OutputDiscard, StderrPolicy: process.OutputCapture, CaptureLimit: 64 << 10,

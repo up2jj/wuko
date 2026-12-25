@@ -116,10 +116,14 @@ file:
     - "operation"
   rules:
     - "Allowed fields, requirements, defaults, and outputs depend on operation; see its documentation section. Modes are quoted octal strings. Replacement and recursive removal require the documented explicit options."
+    - "checksum uses sha256 by default and fails if an optional expected hexadecimal digest differs. type reports MIME from content and extension with match, mismatch, or unknown. Both require a regular file and default follow_symlinks to false."
   defaults: {}
   choices:
+    algorithm: ["sha256", "sha512", "sha1", "md5"]
     operation:
       - "read"
+      - "checksum"
+      - "type"
       - "write"
       - "copy"
       - "move"

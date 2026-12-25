@@ -13,12 +13,12 @@ import (
 	"github.com/up2jj/wuko/step"
 )
 
-// remoteOperations are the operations expressible through executor.FileSystem, and so the
+// remoteOperations are the operations expressible through an executor filesystem, and so the
 // only ones allowed inside an executor scope. The rest depend on host semantics the
 // interface deliberately omits -- symbolic and hard links, renames across filesystems,
 // directory walks, disk usage -- and are rejected during validation rather than run
 // against the wrong machine.
-var remoteOperations = []string{operationRead, operationWrite, operationMkdir, operationStat}
+var remoteOperations = []string{operationRead, operationWrite, operationMkdir, operationStat, operationChecksum, operationType}
 
 // executorAwareRunner is the runner returned for a remote-capable operation. The marker
 // lives on a wrapper rather than on Runner itself so that a file step configured for a

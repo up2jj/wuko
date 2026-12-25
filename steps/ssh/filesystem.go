@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"path"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/up2jj/wuko/executor"
+	"github.com/up2jj/wuko/internal/fileinspect"
 	"github.com/up2jj/wuko/process"
 )
 
@@ -58,11 +60,19 @@ func (s *session) Stat(ctx context.Context, name string) (executor.FileInfo, err
 	if err != nil {
 		return executor.FileInfo{}, err
 	}
-	result, err := s.internal(ctx, missingFileScript+`if stat -c '%s %f %Y' -- "$1"; then exit 0; fi
+	return s.statFile(ctx, name, target, false)
+}
+
+func (s *session) statFile(ctx context.Context, name, target string, follow bool) (executor.FileInfo, error) {
+	flags := "-c"
+	if follow {
+		flags = "-Lc"
+	}
+	result, err := s.internal(ctx, missingFileScript+`if stat "$2" '%s %f %Y' -- "$1"; then exit 0; fi
 if [ ! -e "$1" ] && [ ! -L "$1" ]; then
   missing "$1"; exit $?
 fi
-exit 1`, target)
+exit 1`, target, flags)
 	if err != nil {
 		return executor.FileInfo{}, fileError("stat", name, result, err)
 	}
@@ -197,3 +207,38 @@ chmod "$mode" -- "$1"`, target, fmt.Sprintf("%04o", mode.Perm()))
 }
 
 var _ executor.FileSystem = (*session)(nil)
+
+func (s *session) InspectFile(ctx context.Context, name string, options executor.InspectOptions, dst io.Writer) (executor.Inspection, error) {
+	target, err := s.filePath(name)
+	if err != nil {
+		return executor.Inspection{}, err
+	}
+	info, err := s.statFile(ctx, name, target, options.FollowSymlinks)
+	if err != nil {
+		return executor.Inspection{}, err
+	}
+	if info.Mode&fs.ModeSymlink != 0 {
+		return executor.Inspection{}, fmt.Errorf("symbolic link requires follow_symlinks")
+	}
+	if !info.Mode.IsRegular() {
+		return executor.Inspection{}, fmt.Errorf("not a regular file")
+	}
+	run := func(ctx context.Context, opts process.Options) (process.Result, error) {
+		return s.runCommand(ctx, opts, "")
+	}
+	result := executor.Inspection{Size: info.Size}
+	command := "head"
+	args := []string{"-c", strconv.Itoa(executor.MIMEPrefixSize), "--", target}
+	if options.Algorithm != "" {
+		result.Checksum, err = fileinspect.Probe(ctx, run, "sh", target, options.Algorithm)
+		if err != nil || result.Checksum != "" {
+			return result, err
+		}
+		command, args = "cat", []string{"--", target}
+	}
+	_, err = run(ctx, process.Options{
+		Command: command, Args: args, Stdout: dst, StdoutPolicy: process.OutputInherit,
+		StderrPolicy: process.OutputCapture, CaptureLimit: 64 << 10,
+	})
+	return result, err
+}

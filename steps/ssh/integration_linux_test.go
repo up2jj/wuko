@@ -209,6 +209,15 @@ steps:
       - id: write
         type: file
         with: {operation: write, path: config.json, content: '{"version":"1"}'}
+      - id: inspect
+        type: file
+        with: {operation: type, path: config.json}
+      - id: verify
+        type: file
+        with:
+          operation: checksum
+          path: config.json
+          expected: "aa5bc61f44d5f633935d04cbccf2654c56806fc924b0083a6cb6b7545369ad64"
       - id: edit
         type: edit
         with: {operation: set, from: {file: config.json}, path: $.version, value: '2'}
@@ -249,6 +258,9 @@ steps:
 					t.Fatalf("file operation touched local workspace: %v", err)
 				}
 				if ending == "success" {
+					if got := state.Steps["inspect"].(map[string]any)["match"]; got != "unknown" {
+						t.Fatalf("JSON signature comparison = %v", got)
+					}
 					for id, want := range map[string]string{"before": local, "remote": filepath.Join(remote, "nested"), "after": local} {
 						if got := strings.TrimSpace(state.Steps[id].(map[string]any)["stdout"].(string)); got != want {
 							t.Fatalf("%s directory = %q, want %q", id, got, want)

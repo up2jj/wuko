@@ -179,8 +179,8 @@ Wuko translates working directories and file/edit paths, not arbitrary command a
 Symlink metadata is reported without following links, so a working-directory scope must name
 a directory rather than a symlink.
 
-SSH supports `file` read, write, mkdir, and stat, plus `edit`, with the same restrictions as other
-remote filesystems. Writes use a temporary file beside the destination and atomic installation;
+SSH supports `file` operations `read`, `write`, `mkdir`, `stat`, `checksum`, and `type`, plus `edit`.
+Writes use a temporary file beside the destination and atomic installation;
 `overwrite: false` refuses an existing target without a check/write race. Permissions and symlink
 metadata describe the remote target. No files are copied automatically. Use explicit local
 `rsync`, `scp`, or Git commands to prepare the server workspace and retrieve artifacts.
@@ -400,6 +400,17 @@ executor's configured or image user and install it atomically, including a race-
 `overwrite` is false. Directory creation also preserves that executor user. These operations need
 the executor's init command to be a recognized shell; a Docker executor configured with a non-shell
 init rejects filesystem steps during validation.
+
+For [`checksum` and `type`](filesystem-operations.md#checksum-and-type), the session must
+also support file inspection. Plugin executors do not, so validation rejects both operations there. Both SSH and Docker resolve optional `follow_symlinks` on the
+target. Docker checks access as the configured container user before reading archive data.
+Wuko uses up to 512 bytes of file content for `type` and looks up the extension on the host.
+
+For `checksum`, Wuko uses `sha256sum`, `sha512sum`, `sha1sum`, or `md5sum` on the target.
+Only a missing utility triggers a full transfer over SSH or through the Docker archive API.
+Wuko then hashes the streamed file contents locally. A permission error, failed command,
+invalid digest, interrupted transfer, cancellation or failed verification ends the step
+without switching methods.
 
 The remaining `file` operations -- `copy`, `move`, `remove`, `list`, `chmod`, `find`, `link`,
 `truncate`, `tail`, `disk_usage`, `atomic_swap`, `permissions`, `touch`, `append`, `ensure_line`, and

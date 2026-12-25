@@ -648,3 +648,17 @@ func TestFailedPluginStepKeepsItsOutputs(t *testing.T) {
 		t.Fatalf("outputs of the failed step = %#v", result.Outputs)
 	}
 }
+
+func TestPluginExecutorRejectsFileInspection(t *testing.T) {
+	t.Parallel()
+	provider := &pluginExecutor{declaration: executorDeclaration{FileSystem: true}}
+	for operation, wantErr := range map[string]bool{"checksum": true, "type": true, "read": false, "stat": false} {
+		err := provider.ValidateStep("file", map[string]any{"operation": operation})
+		if (err != nil) != wantErr {
+			t.Errorf("ValidateStep(%s) = %v, wantErr %v", operation, err, wantErr)
+		}
+	}
+	if err := provider.ValidateStep("edit", map[string]any{"operation": "type"}); err != nil {
+		t.Errorf("ValidateStep(edit) = %v", err)
+	}
+}

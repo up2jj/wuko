@@ -23,6 +23,8 @@ import (
 
 const (
 	operationRead        = "read"
+	operationChecksum    = "checksum"
+	operationType        = "type"
 	operationWrite       = "write"
 	operationCopy        = "copy"
 	operationMove        = "move"
@@ -49,6 +51,8 @@ var modePattern = regexp.MustCompile(`^0[0-7]{3}$`)
 type Config struct {
 	Operation      string   `yaml:"operation"`
 	Path           string   `yaml:"path"`
+	Algorithm      string   `yaml:"algorithm,omitempty"`
+	Expected       string   `yaml:"expected,omitempty"`
 	Paths          []string `yaml:"paths,omitempty"`
 	Destination    string   `yaml:"destination,omitempty"`
 	Content        string   `yaml:"content,omitempty"`
@@ -145,6 +149,13 @@ func New(raw map[string]any) (step.Runner, error) {
 			return nil, fmt.Errorf("mode must be a quoted octal string")
 		}
 	}
+	for _, key := range []string{"algorithm", "expected"} {
+		if value, ok := raw[key]; ok && step.ConfigKnown(raw, key) {
+			if _, ok := value.(string); !ok {
+				return nil, fmt.Errorf("%s must be a string", key)
+			}
+		}
+	}
 	var config Config
 	if err := step.DecodeConfig(raw, &config); err != nil {
 		return nil, err
@@ -152,6 +163,9 @@ func New(raw map[string]any) (step.Runner, error) {
 	present := make(map[string]bool, len(raw))
 	for key := range raw {
 		present[key] = true
+	}
+	if config.Operation == operationChecksum && !present["algorithm"] {
+		config.Algorithm = "sha256"
 	}
 	runner := &Runner{config: config, present: present}
 	if err := runner.validate(false); err != nil {
@@ -179,6 +193,9 @@ func (r *Runner) Run(ctx context.Context, request step.Request) (step.Result, er
 	target, err := executor.FileSystemFor(request.Executor)
 	if err != nil {
 		return step.Result{}, fmt.Errorf("file %s: %w", r.config.Operation, err)
+	}
+	if r.config.Operation == operationChecksum || r.config.Operation == operationType {
+		return r.inspect(ctx, target, path)
 	}
 	if !executor.IsLocal(target) {
 		return r.runRemote(ctx, target, path)
@@ -246,6 +263,13 @@ func (r *Runner) validate(resolved bool) error {
 	}
 	switch r.config.Operation {
 	case operationRead, operationStat:
+	case operationType:
+		allowed["follow_symlinks"] = true
+	case operationChecksum:
+		allowed["follow_symlinks"], allowed["algorithm"], allowed["expected"] = true, true, true
+		if err := r.validateChecksum(resolved); err != nil {
+			return err
+		}
 	case operationWrite:
 		allowed["content"], allowed["overwrite"], allowed["mode"] = true, true, true
 		allowed["follow_symlinks"] = true
@@ -317,7 +341,7 @@ func (r *Runner) validate(resolved bool) error {
 		if !resolved && templated(r.config.Operation) {
 			return nil
 		}
-		return fmt.Errorf("operation must be read, write, copy, move, remove, mkdir, list, stat, chmod, find, link, truncate, tail, disk_usage, atomic_swap, permissions, touch, append, ensure_line, or ensure_block")
+		return fmt.Errorf("operation must be read, write, checksum, type, copy, move, remove, mkdir, list, stat, chmod, find, link, truncate, tail, disk_usage, atomic_swap, permissions, touch, append, ensure_line, or ensure_block")
 	}
 	for field := range r.present {
 		if !allowed[field] {
