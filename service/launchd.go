@@ -88,36 +88,11 @@ func (l launchd) prepare(j job, d definition) error {
 		return err
 	}
 	for _, path := range l.logPaths(j, d) {
-		if err := createLog(path, uid); err != nil {
+		if err := createOutput(path, uid, 0o600); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func createLog(path string, uid int) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if os.IsExist(err) {
-		info, inspectErr := os.Lstat(path)
-		if inspectErr != nil {
-			return fmt.Errorf("checking launchd log %s: %w", path, inspectErr)
-		}
-		if info.Mode().IsRegular() && ownedBy(info, uid) && info.Mode().Perm()&0o077 == 0 {
-			return nil
-		}
-		return fmt.Errorf("unsafe launchd log %s: expected a private file owned by UID %d", path, uid)
-	}
-	if err != nil {
-		return fmt.Errorf("creating launchd log %s: %w", path, err)
-	}
-	if uid != os.Geteuid() {
-		if err := file.Chown(uid, -1); err != nil {
-			_ = file.Close()
-			_ = os.Remove(path)
-			return fmt.Errorf("setting launchd log owner %s: %w", path, err)
-		}
-	}
-	return file.Close()
 }
 
 type launchRegistration struct {

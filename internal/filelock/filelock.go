@@ -90,7 +90,7 @@ func acquire(ctx context.Context, path string, flags int) (*Handle, error) {
 			_ = file.Close()
 			return nil, fmt.Errorf("setting permissions on lock file %s: %w", path, err)
 		}
-		if err := wait(ctx, file); err != nil {
+		if err := Lock(ctx, file); err != nil {
 			_ = file.Close()
 			return nil, err
 		}
@@ -195,7 +195,10 @@ func (handle *Handle) Release() error {
 	return errors.Join(removeErr, unlockErr)
 }
 
-func wait(ctx context.Context, file *os.File) error {
+// Lock blocks until it holds an exclusive lock on an already open file or ctx is
+// done. Unlike a Handle it never deletes the file, so the file may be the guarded
+// resource. The lock lasts until every descriptor sharing file's description closes.
+func Lock(ctx context.Context, file *os.File) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("locking %s: %w", file.Name(), err)

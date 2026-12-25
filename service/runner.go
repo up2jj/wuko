@@ -17,7 +17,7 @@ type runner struct {
 
 func (r runner) run(ctx context.Context, args ...string) (process.Result, error) {
 	if r.binary == "" {
-		return process.Result{}, fmt.Errorf("systemctl is unavailable; Linux services require systemd")
+		return process.Result{}, fmt.Errorf("service manager command is unavailable")
 	}
 	result, err := r.exec.Run(ctx, process.Options{
 		Command: r.binary, Args: args, CaptureLimit: 256 << 10,
@@ -47,8 +47,8 @@ func (r runner) program() string { return r.binary }
 // systemctl --user and launchctl need to reach the user's session are copied
 // from the host.
 func commandEnv() map[string]string {
-	env := map[string]string{"LC_ALL": "C", "SYSTEMD_COLORS": "0", "SYSTEMD_PAGER": "cat"}
-	for _, key := range []string{"HOME", "USER", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+	env := map[string]string{"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "SYSTEMD_COLORS": "0", "SYSTEMD_PAGER": "cat"}
+	for _, key := range []string{"HOME", "USER", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
 		if value, ok := os.LookupEnv(key); ok {
 			env[key] = value
 		}

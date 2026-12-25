@@ -5,14 +5,29 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/up2jj/wuko/cmd"
 	"github.com/up2jj/wuko/elevation"
 	"github.com/up2jj/wuko/localresource"
+	"github.com/up2jj/wuko/service"
 	"github.com/up2jj/wuko/useroutput"
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case service.SuperviseCommand:
+			if err := service.Supervise(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "wuko:", err)
+				os.Exit(1)
+			}
+			return
+		case service.SupervisedCommand:
+			service.FollowSupervisor()
+			os.Args = slices.Delete(os.Args, 1, 2)
+		}
+	}
 	if code, handled := elevation.HandleHelper(os.Args); handled {
 		os.Exit(code)
 	}

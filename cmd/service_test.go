@@ -51,3 +51,29 @@ func TestServiceScopeCannotBeSetByProjectConfig(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestServiceBackendFlag(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"install", "start", "stop", "status", "uninstall"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			var out bytes.Buffer
+			root := newRootCmd(configTestDependencies(dir, &out))
+			args := []string{"service", action, "backup"}
+			if action == "install" {
+				args = append(args, "--file", "workflow.yaml")
+			}
+			root.SetArgs(append(args, "--backend", "invalid"))
+			if err := root.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid service backend") {
+				t.Fatalf("backend error = %v", err)
+			}
+			testfs.Write(t, dir+"/wuko.yml", "commands: {service: {commands: {"+action+": {flags: {backend: openrc}}}}}")
+			root = newRootCmd(configTestDependencies(dir, &out))
+			root.SetArgs(args)
+			if err := root.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "backend: must be passed on the command line") {
+				t.Fatalf("config error = %v", err)
+			}
+		})
+	}
+}

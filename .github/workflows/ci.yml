@@ -44,6 +44,23 @@ jobs:
           WUKO_SERVICE_INTEGRATION: "1"
         run: go test -race -count=1 -timeout=180s -run Integration ./service
 
+  openrc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: test user and system services in an Alpine VM
+        run: |
+          cp -R .github/fixtures/openrc "$RUNNER_TEMP/openrc"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/openrc/wuko" .
+          docker run --rm -v "$RUNNER_TEMP/openrc:/input:ro" \
+            alpine:3.23@sha256:644c1ad8fc45cc581ab1b5ea7ec1bebc9b037fd4801ad697ca124deb3f9c9332 \
+            sh /input/vm.sh
+
   test:
     runs-on: ubuntu-latest
     env:

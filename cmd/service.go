@@ -10,7 +10,7 @@ import (
 
 func newServiceCmd(deps dependencies) *cobra.Command {
 	command := &cobra.Command{
-		Use: "service", Short: "Run workflows as systemd or launchd services", Args: cobra.NoArgs,
+		Use: "service", Short: "Run workflows as systemd, OpenRC or launchd services", Args: cobra.NoArgs,
 		Example: "  wuko service install backup --file ./backup.yaml\n  wuko service status backup",
 	}
 	command.AddCommand(newServiceInstallCmd(deps))
@@ -28,13 +28,13 @@ func newServiceCmd(deps dependencies) *cobra.Command {
 }
 
 func newServiceInstallCmd(deps dependencies) *cobra.Command {
-	var scope string
+	var scope, backend string
 	var options service.Options
 	command := &cobra.Command{
 		Use: "install SERVICE", Short: "Install and start a service for a local workflow", Args: cobra.ExactArgs(1),
 		Example: "  wuko service install backup --file ./backup.yaml\n  wuko service install backup --scope system --run-as backup --file /srv/backup/backup.yaml",
 		RunE: func(command *cobra.Command, args []string) error {
-			manager, err := service.New(service.Scope(scope))
+			manager, err := service.NewWithBackend(service.Scope(scope), backend)
 			if err != nil {
 				return err
 			}
@@ -63,14 +63,19 @@ func newServiceInstallCmd(deps dependencies) *cobra.Command {
 			switch {
 			case installed.Existing:
 				state = "already installed"
+			case installed.Pending && installed.Backend == "openrc":
+				state = "installed (autostart enabled, activation unconfirmed until the next OpenRC user session)"
 			case installed.Pending:
 				state = "installed, waiting for a graphical login"
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "%s (%s): %s at %s\n", args[0], scope, state, installed.Path)
+			_, err = fmt.Fprintf(command.OutOrStdout(), "%s (%s, %s): %s at %s\n", args[0], scope, installed.Backend, state, installed.Path)
+			if err == nil && installed.Pending && installed.Backend == "openrc" {
+				_, err = fmt.Fprintf(command.OutOrStdout(), "Start an OpenRC user session with XDG_RUNTIME_DIR set, then run wuko service status %s.\n", args[0])
+			}
 			return err
 		},
 	}
-	addServiceScope(command, &scope)
+	addServiceFlags(command, &scope, &backend)
 	command.Flags().StringVar(&options.Workflow, "file", "", "local workflow YAML file (required)")
 	command.Flags().StringVar(&options.WorkingDir, "workdir", "", "working directory (defaults to the workflow file's directory)")
 	command.Flags().StringVar(&options.Target, "target", "", "workflow target")
@@ -85,12 +90,12 @@ func newServiceInstallCmd(deps dependencies) *cobra.Command {
 }
 
 func newServiceActionCmd(action, short string) *cobra.Command {
-	var scope string
+	var scope, backend string
 	command := &cobra.Command{
 		Use: action + " SERVICE", Short: short, Args: cobra.ExactArgs(1),
 		Example: "  wuko service " + action + " backup",
 		RunE: func(command *cobra.Command, args []string) error {
-			manager, err := service.New(service.Scope(scope))
+			manager, err := service.NewWithBackend(service.Scope(scope), backend)
 			if err != nil {
 				return err
 			}
@@ -114,7 +119,7 @@ func newServiceActionCmd(action, short string) *cobra.Command {
 					_, err := fmt.Fprintf(out, "%s (%s): not installed\n", name, scope)
 					return err
 				}
-				if _, writeErr := fmt.Fprintf(out, "%s (%s): installed at %s\n", name, scope, status.Path); writeErr != nil {
+				if _, writeErr := fmt.Fprintf(out, "%s (%s): installed at %s\nbackend: %s\n", name, scope, status.Path, status.Backend); writeErr != nil {
 					return writeErr
 				}
 				if status.Native != "" {
@@ -136,11 +141,18 @@ func newServiceActionCmd(action, short string) *cobra.Command {
 			return err
 		},
 	}
-	addServiceScope(command, &scope)
+	addServiceFlags(command, &scope, &backend)
 	return command
 }
 
-func addServiceScope(command *cobra.Command, scope *string) {
+const backendUsage = "service manager (auto, systemd, openrc or launchd)"
+
+func serviceBackends() []string { return []string{"auto", "systemd", "openrc", "launchd"} }
+
+func addServiceFlags(command *cobra.Command, scope, backend *string) {
+	command.Flags().StringVar(backend, "backend", "auto", backendUsage)
+	markCLIOnly(command, "backend")
+	_ = command.RegisterFlagCompletionFunc("backend", cobra.FixedCompletions(serviceBackends(), cobra.ShellCompDirectiveNoFileComp))
 	command.Flags().StringVar(scope, "scope", string(service.User), "service scope (user or system)")
 	markCLIOnly(command, "scope")
 	_ = command.RegisterFlagCompletionFunc("scope", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {

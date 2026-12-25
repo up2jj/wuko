@@ -38,12 +38,14 @@ type Options struct {
 }
 
 type InstallResult struct {
+	Backend  string
 	Path     string
 	Existing bool
 	Pending  bool
 }
 
 type Status struct {
+	Backend   string
 	Path      string
 	Installed bool
 	Native    string
@@ -51,6 +53,8 @@ type Status struct {
 }
 
 type Manager struct {
+	kind   string
+	linux  *linuxManagers
 	scope  Scope
 	uid    int
 	dir    string
@@ -71,8 +75,9 @@ type backend interface {
 }
 
 type job struct {
-	id   string
-	path string
+	openrc bool
+	id     string
+	path   string
 }
 
 type definition struct {
@@ -90,6 +95,17 @@ func (d definition) args() []string {
 
 // New uses the current user's manager or the system manager on the local host.
 func New(scope Scope) (*Manager, error) {
+	return NewWithBackend(scope, "auto")
+}
+
+// NewWithBackend selects a service manager. Automatic selection also considers
+// existing definitions, so it is resolved separately for each service name.
+func NewWithBackend(scope Scope, kind string) (*Manager, error) {
+	switch kind {
+	case "auto", "systemd", "openrc", "launchd":
+	default:
+		return nil, fmt.Errorf("invalid service backend %q (want auto, systemd, openrc or launchd)", kind)
+	}
 	if scope != User && scope != System {
 		return nil, fmt.Errorf("invalid service scope %q (want user or system)", scope)
 	}
@@ -101,16 +117,20 @@ func New(scope Scope) (*Manager, error) {
 	manager := &Manager{scope: scope, uid: uid, exec: executor}
 	switch runtime.GOOS {
 	case "linux":
-		manager.dir = "/etc/systemd/system"
-		if scope == User {
-			config, err := os.UserConfigDir()
-			if err != nil {
-				return nil, fmt.Errorf("finding user systemd configuration directory: %w", err)
-			}
-			manager.dir = filepath.Join(config, "systemd", "user")
+		if kind == "launchd" {
+			return nil, fmt.Errorf("backend %s is unsupported on Linux", kind)
 		}
-		manager.native = systemd{runner{systemctlPath(), executor}, scope}
+		manager.kind = kind
+		var err error
+		manager.linux, err = linuxBackends(scope, executor)
+		if err != nil {
+			return nil, err
+		}
 	case "darwin":
+		if kind != "auto" && kind != "launchd" {
+			return nil, fmt.Errorf("backend %s is unsupported on macOS", kind)
+		}
+		manager.kind = "launchd"
 		manager.dir = "/Library/LaunchDaemons"
 		logs := "/var/log/wuko"
 		domain := "system"
@@ -133,15 +153,15 @@ func New(scope Scope) (*Manager, error) {
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 func (m *Manager) job(name string) (job, error) {
-	if !validName.MatchString(name) {
-		return job{}, fmt.Errorf("invalid service name %q: use 1–63 lowercase letters, digits, hyphens or underscores, starting with a letter or digit", name)
+	if err := checkName(name); err != nil {
+		return job{}, err
 	}
 	id, filename := m.native.names(name)
-	return job{id, filepath.Join(m.dir, filename)}, nil
+	return job{id: id, path: filepath.Join(m.dir, filename), openrc: m.kind == "openrc"}, nil
 }
 
 func (m *Manager) Install(ctx context.Context, name string, options Options) (result InstallResult, err error) {
-	j, err := m.job(name)
+	m, j, err := m.resolve(ctx, name, true)
 	if err != nil {
 		return result, err
 	}
@@ -167,7 +187,7 @@ func (m *Manager) Install(ctx context.Context, name string, options Options) (re
 		if !bytes.Equal(existing, data) {
 			return result, fmt.Errorf("service %q already has a different definition at %s; uninstall it before installing a new definition", name, j.path)
 		}
-		return InstallResult{Path: j.path, Existing: true}, nil
+		return InstallResult{Backend: m.kind, Path: j.path, Existing: true}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return result, err
@@ -181,29 +201,39 @@ func (m *Manager) Install(ctx context.Context, name string, options Options) (re
 	if err := m.native.prepare(j, d); err != nil {
 		return result, err
 	}
-	if err := createDefinition(j.path, data); err != nil {
+	if err := createDefinition(j, data); err != nil {
 		return result, err
+	}
+	if m.linux != nil {
+		// Each backend locks its own directory, so a concurrent installation
+		// through the other one becomes visible only after both have written.
+		if _, err := m.linux.installed(name, "auto"); err != nil {
+			return result, errors.Join(fmt.Errorf("service %q was installed concurrently with another backend: %w", name, err), os.Remove(j.path))
+		}
 	}
 	pending, err := m.native.start(ctx, j, true)
 	if err != nil {
-		return result, fmt.Errorf("definition saved at %s but activation did not complete; check status and retry with start: %w", j.path, err)
+		return result, fmt.Errorf("definition saved at %s but activation did not complete; check status and retry with wuko service start %s --scope %s: %w", j.path, name, m.scope, err)
 	}
-	return InstallResult{Path: j.path, Pending: pending}, nil
+	return InstallResult{Backend: m.kind, Path: j.path, Pending: pending}, nil
 }
 
 func (m *Manager) Start(ctx context.Context, name string) error {
-	return m.change(ctx, name, func(j job, _ []byte) error {
-		_, err := m.native.start(ctx, j, false)
+	return m.change(ctx, name, func(m *Manager, j job, _ []byte) error {
+		pending, err := m.native.start(ctx, j, false)
+		if err == nil && pending {
+			return errors.New("autostart enabled, activation unconfirmed; start from an active OpenRC user session")
+		}
 		return err
 	})
 }
 
 func (m *Manager) Stop(ctx context.Context, name string) error {
-	return m.change(ctx, name, func(j job, _ []byte) error { return m.native.stop(ctx, j) })
+	return m.change(ctx, name, func(m *Manager, j job, _ []byte) error { return m.native.stop(ctx, j) })
 }
 
 func (m *Manager) Uninstall(ctx context.Context, name string) error {
-	return m.change(ctx, name, func(j job, data []byte) error {
+	return m.change(ctx, name, func(m *Manager, j job, data []byte) error {
 		if err := m.native.stop(ctx, j); err != nil {
 			return fmt.Errorf("definition retained at %s while stop is unconfirmed: %w", j.path, err)
 		}
@@ -211,7 +241,7 @@ func (m *Manager) Uninstall(ctx context.Context, name string) error {
 			return fmt.Errorf("removing service definition: %w", err)
 		}
 		if err := m.native.reload(ctx); err != nil {
-			restore := createDefinition(j.path, data)
+			restore := createDefinition(j, data)
 			return errors.Join(fmt.Errorf("service stopped but removal could not be reloaded; retry uninstall: %w", err), restore)
 		}
 		return nil
@@ -219,24 +249,31 @@ func (m *Manager) Uninstall(ctx context.Context, name string) error {
 }
 
 func (m *Manager) Status(ctx context.Context, name string) (Status, error) {
-	j, err := m.job(name)
+	m, j, err := m.resolve(ctx, name, false)
+	if errors.Is(err, errNotInstalled) {
+		return Status{}, nil
+	}
 	if err != nil {
 		return Status{}, err
 	}
 	if _, err := readDefinition(j, m.owner()); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Status{Path: j.path}, nil
+			return Status{Backend: m.kind, Path: j.path}, nil
 		}
 		return Status{}, err
 	}
 	status, err := m.native.status(ctx, j)
+	status.Backend = m.kind
 	status.Path = j.path
 	status.Installed = true
 	return status, err
 }
 
-func (m *Manager) change(ctx context.Context, name string, action func(job, []byte) error) (err error) {
-	j, err := m.job(name)
+func (m *Manager) change(ctx context.Context, name string, action func(*Manager, job, []byte) error) (err error) {
+	m, j, err := m.resolve(ctx, name, false)
+	if errors.Is(err, errNotInstalled) {
+		return fmt.Errorf("service %q is not installed", name)
+	}
 	if err != nil {
 		return err
 	}
@@ -261,7 +298,7 @@ func (m *Manager) change(ctx context.Context, name string, action func(job, []by
 	if err != nil {
 		return err
 	}
-	return action(j, data)
+	return action(m, j, data)
 }
 
 func (m *Manager) lock(ctx context.Context, j job) (*filelock.Handle, error) {
@@ -280,7 +317,7 @@ func (m *Manager) authorize() error {
 		return errors.New("changing system services requires administrator privileges")
 	}
 	if m.native.program() == "" {
-		return errors.New("systemctl is unavailable; Linux services require systemd")
+		return fmt.Errorf("%s service manager is unavailable", m.kind)
 	}
 	return nil
 }

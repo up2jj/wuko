@@ -214,7 +214,7 @@ finally:
 - **Git hooks.** Bind workflows to `pre-commit`, `commit-msg`, or `pre-push` with
   `wuko git hook init`. [Git hooks →](docs/git-hooks.md)
 - **Background services.** Install a local workflow with `wuko service` and run it at login
-  or system startup on Linux and macOS. [Workflow services →](docs/services.md)
+  or system startup on Linux (systemd or OpenRC) and macOS (launchd). [Workflow services →](docs/services.md)
 - **Nix and devenv.** Pin Wuko in a project shell and run steps in devenv environments.
   [Nix and devenv guide →](docs/nix.md)
 - **Remote servers.** Keep Wuko local and run a block's commands and file operations on a Linux

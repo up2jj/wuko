@@ -177,6 +177,10 @@ func describeFlags(flags *pflag.FlagSet) []flagHelp {
 			}
 		}
 		switch flag.Name {
+		case "backend":
+			if flag.Usage == backendUsage {
+				f.Choices = serviceBackends()
+			}
 		case "scope":
 			if flag.Usage == "service scope (user or system)" {
 				f.Choices = []string{"user", "system"}
@@ -261,7 +265,7 @@ func commandBehavior(command *cobra.Command) string {
 	case " ui":
 		return "Starts a local browser form and executes the submitted workflow. Requires an explicit workflow form."
 	case " service install":
-		return "Registers a local workflow with systemd or launchd, enables autostart, and starts it when the session is available. System services require administrator privileges and an explicit runtime account."
+		return "Registers a local workflow with systemd, OpenRC or launchd, enables autostart, and starts it when the session is available. System services require administrator privileges and an explicit runtime account."
 	case " service start":
 		return "Starts the named service and enables autostart at login or boot."
 	case " service stop":

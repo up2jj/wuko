@@ -335,6 +335,9 @@ wuko service start backup
 wuko service uninstall backup
 ```
 
+Wuko detects systemd or OpenRC on Linux and launchd on macOS. All service commands accept
+`--backend auto|systemd|openrc|launchd` to resolve an ambiguous choice.
+
 Use `--scope system` for start before login and specify an existing account with `--run-as` on
 install. `stop` disables autostart until `start`. See [Workflow services](services.md) for
 permissions, logs, and boot and login behavior.

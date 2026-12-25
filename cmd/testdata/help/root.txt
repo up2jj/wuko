@@ -23,7 +23,7 @@ Integrations:
   agent       Discover and install coding-agent skills
   completion  Generate shell completion
   git         Integrate Wuko workflows with Git
-  service     Run workflows as systemd or launchd services
+  service     Run workflows as systemd, OpenRC or launchd services
   shim        Create or install commands for workflows or projects
 
 Help and Reference:
